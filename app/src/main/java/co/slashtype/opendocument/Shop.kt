@@ -116,7 +116,12 @@ class Shop private constructor(context: Context) {
         news = null
         val it = product ?: run { news = News.FAILED; start(); return }
         val line = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(it).build()
-        client.launchBillingFlow(activity, BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(line)).build())
+        val result = client.launchBillingFlow(activity, BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(line)).build())
+        when (result.responseCode) {
+            BillingResponseCode.OK, BillingResponseCode.USER_CANCELED -> Unit
+            BillingResponseCode.ITEM_ALREADY_OWNED -> owned(ask = true)
+            else -> { product = null; price = null; news = null }
+        }
     }
 
     /** A test's stand-in for Google Play, in builds that are never released. */

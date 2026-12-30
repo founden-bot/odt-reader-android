@@ -137,7 +137,21 @@ class Shelf private constructor(private val context: Context) {
         /** A name every place a file is saved to can hold. */
         fun fileName(name: String): String {
             val clean = name.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]+"), " ").trim(' ', '.')
-            return when { clean.isEmpty() -> "Document"; clean.length > 120 -> clean.take(110) + clean.substring(clean.lastIndexOf('.').coerceIn(clean.length - 6, clean.length)); else -> clean }
+            if (clean.isEmpty()) return "Document"
+            if (clean.length <= 120 && clean.toByteArray().size <= 235) return clean
+            val ext = clean.lastIndexOf('.').takeIf { it > 0 && clean.length - it <= 6 }?.let { clean.substring(it) }.orEmpty()
+            val base = clean.dropLast(ext.length)
+            var end = minOf(base.length, 110)
+            while (end > 0 && (base[end - 1].isHighSurrogate() || base.take(end).toByteArray().size > 210)) end--
+            return base.take(end) + ext
+        }
+        /** Shorten once, before numbering. Otherwise a shared long prefix can swallow every suffix. */
+        fun sheetName(base: String, names: MutableSet<String>): String {
+            val stem = fileName("$base.csv").removeSuffix(".csv")
+            var n = 1
+            var name = "$stem.csv"
+            while (!names.add(name.lowercase())) name = "$stem ${++n}.csv"
+            return name
         }
         private fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
     }

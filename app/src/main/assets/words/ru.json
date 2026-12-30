@@ -3,6 +3,7 @@
 "CSV files, one for each sheet": "Файлы CSV, по одному на каждый лист",
 "Close": "Закрыть",
 "Copy Text": "Скопировать текст",
+"Could not export this document. Try another location or check the available space.": "Не удалось экспортировать документ. Выберите другую папку или проверьте свободное место.",
 "Delete": "Удалить",
 "Find": "Найти",
 "Google Play does not answer right now. Please try again later.": "Google Play сейчас не отвечает. Повторите попытку позже.",

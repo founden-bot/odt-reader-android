@@ -7,12 +7,15 @@ import android.print.PdfMaker
 import android.print.PrintAttributes
 import android.print.PrintAttributes.Margins
 import android.print.PrintAttributes.MediaSize
+import android.print.PrintJob
+import android.print.PrintJobInfo
 import android.print.PrintManager
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -22,8 +25,17 @@ import kotlin.math.roundToInt
 /** The document on paper: a text on the sheet its writer chose, a slide on a page of its own, a spreadsheet on Letter or A4. */
 object Paper {
     private class Ready(val web: WebView, val how: PrintAttributes, val file: OpenFile) { fun close() { web.away(); file.close() } }
-    /** Held while Android's print window reads from it. */
-    private var printing: Ready? = null
+    /** The system creates a job even for a preview. Only a job accepted by the spooler counts. */
+    class Printing(private val job: PrintJob, private val release: () -> Unit) {
+        fun returned(shop: Shop) {
+            try {
+                when (job.info.state) {
+                    PrintJobInfo.STATE_QUEUED, PrintJobInfo.STATE_STARTED, PrintJobInfo.STATE_COMPLETED -> shop.done()
+                }
+            } finally { release() }
+        }
+        fun close() = release()
+    }
 
     private suspend fun ready(activity: Activity, item: Shelf.Item): Ready = Engine.again {
         val file = OpenFile.acquire(item.file)
@@ -64,26 +76,31 @@ object Paper {
     /** Writes the document as a PDF. False when this phone does not let an app do that by itself: the print window does it then. */
     suspend fun pdf(activity: Activity, item: Shelf.Item, to: File): Boolean {
         val one = ready(activity, item); val made = CompletableDeferred<Boolean>()
-        withContext(Dispatchers.Main) {
-            try {
-                android.util.Log.w("READER", "pdf: the page is ready")
-                val out = ParcelFileDescriptor.open(to, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
-                PdfMaker.make(one.web.createPrintDocumentAdapter(item.name), one.how, out) { try { out.close() } catch (e: Exception) { }; android.util.Log.w("READER", "pdf: $it, ${to.length()} bytes"); made.complete(it) }
-            } catch (e: Throwable) { android.util.Log.w("READER", "pdf: $e"); made.complete(false) }
+        var good = false
+        var out: ParcelFileDescriptor? = null
+        try {
+            withContext(Dispatchers.Main) {
+                try {
+                    out = ParcelFileDescriptor.open(to, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
+                    PdfMaker.make(one.web.createPrintDocumentAdapter(item.name), one.how, out) { made.complete(it) }
+                } catch (_: Throwable) { made.complete(false) }
+            }
+            good = withTimeoutOrNull(60_000) { made.await() } == true && to.length() > 200
+            return good
+        } finally {
+            try { out?.close() } catch (_: java.io.IOException) { }
+            withContext(NonCancellable + Dispatchers.Main) { one.close() }
+            if (!good) to.delete()
         }
-        val good = withTimeoutOrNull(60_000) { made.await() } == true && to.length() > 200
-        withContext(Dispatchers.Main) { one.close() }
-        if (!good) to.delete()
-        return good
     }
 
     /** Android's own print window, where a printer or a PDF is chosen. */
-    suspend fun print(activity: Activity, item: Shelf.Item) {
+    suspend fun print(activity: MainActivity, item: Shelf.Item) {
         val one = ready(activity, item)
-        withContext(Dispatchers.Main) {
-            printing?.close()
-            printing = one
-            (activity.getSystemService(Context.PRINT_SERVICE) as PrintManager).print(item.name, one.web.createPrintDocumentAdapter(item.name), one.how)
-        }
+        try {
+            val service = activity.getSystemService(Context.PRINT_SERVICE) as PrintManager
+            val job = service.print(item.name, one.web.createPrintDocumentAdapter(item.name), one.how) ?: throw Other()
+            activity.printing = Printing(job, one::close)
+        } catch (e: Throwable) { one.close(); throw e }
     }
 }

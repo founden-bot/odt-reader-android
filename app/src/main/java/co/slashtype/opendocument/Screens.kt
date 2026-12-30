@@ -3,6 +3,8 @@
 package co.slashtype.opendocument
 
 import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -196,7 +198,7 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
 
 /** One document on its page. */
 @Composable private fun Reader(item: Shelf.Item, shelf: Shelf, shop: Shop, back: () -> Unit) {
-    val context = LocalContext.current; val activity = LocalActivity.current; val scope = rememberCoroutineScope(); val bar = remember { SnackbarHostState() }
+    val context = LocalContext.current; val activity = LocalActivity.current as? MainActivity; val scope = rememberCoroutineScope(); val bar = remember { SnackbarHostState() }
     var web by remember { mutableStateOf<WebView?>(null) }
     var file by remember { mutableStateOf<OpenFile?>(null) }
     var asked by remember { mutableStateOf<String?>(null) }
@@ -232,8 +234,20 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
     DisposableEffect(item.id) { onDispose { val last = making; making = null; last?.away(); file?.close() } }
 
     /** Work that takes a moment. What went wrong is said, and never counts as the free first time. */
-    fun work(what: suspend () -> Unit) { if (working) return; working = true; scope.launch { try { what() } catch (e: Exception) { android.util.Log.w("READER", "$e") } finally { working = false } } }
-    fun saved(good: Boolean) { if (good) { shop.done(); scope.launch { bar.showSnackbar(tr("Saved")) }; if (activity != null) Rating.moment(activity) } }
+    fun failed() { scope.launch { bar.showSnackbar(tr("Could not export this document. Try another location or check the available space.")) } }
+    fun work(what: suspend () -> Unit) {
+        if (working) return
+        working = true
+        scope.launch {
+            try { what() } catch (e: CancellationException) { throw e } catch (_: Exception) { failed() } finally { working = false }
+        }
+    }
+    fun saved(good: Boolean) {
+        if (!good) { failed(); return }
+        shop.done()
+        scope.launch { bar.showSnackbar(tr("Saved")) }
+        if (activity != null) Rating.moment(activity)
+    }
     fun copy(from: File, to: Uri): Boolean = try { context.contentResolver.openOutputStream(to, "wt")!!.use { out -> from.inputStream().use { it.copyTo(out) } }; true } catch (e: Exception) { false }
     val keepPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { to -> val from = made.firstOrNull(); if (to != null && from != null) work { saved(withContext(Dispatchers.IO) { copy(from, to) }) } }
     val keepWord = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(WORD)) { to -> val from = made.firstOrNull(); if (to != null && from != null) work { saved(withContext(Dispatchers.IO) { copy(from, to) }) } }
@@ -249,9 +263,9 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
     fun pdf(share: Boolean) = work {
         if (activity == null) return@work
         val to = File(shelf.outbox(), Shelf.fileName("${item.name}.pdf"))
-        if (!Paper.pdf(activity, item, to)) { Paper.print(activity, item); shop.done(); return@work }
+        if (!Paper.pdf(activity, item, to)) { Paper.print(activity, item); return@work }
         made = listOf(to)
-        if (share) { shop.done(); hand(context, shelf, to, "application/pdf") } else keepPdf.launch(to.name)
+        if (share) hand(context, shelf, to, "application/pdf", exported = true) else keepPdf.launch(to.name)
     }
     fun word() = work {
         val one = file ?: return@work; val to = File(shelf.outbox(), Shelf.fileName("${item.name}.docx"))
@@ -265,13 +279,12 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
         made = withContext(Dispatchers.IO) {
             tables.map { (name, csv) ->
                 val base = if (page.tables.size > 1) "${item.name} - $name" else item.name
-                var n = 1; var said: String
-                do { said = Shelf.fileName(if (n == 1) "$base.csv" else "$base $n.csv"); n++ } while (!names.add(said.lowercase()))
+                val said = Shelf.sheetName(base, names)
                 // The mark at the start tells Excel that the letters are Unicode.
                 File(place, said).apply { writeText("\uFEFF$csv") }
             }
         }
-        when (made.size) { 0 -> Unit; 1 -> keepCsv.launch(made[0].name); else -> keepAll.launch(null) }
+        when (made.size) { 0 -> failed(); 1 -> keepCsv.launch(made[0].name); else -> keepAll.launch(null) }
     }
 
     Scaffold(
@@ -299,7 +312,7 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
                                 one(tr("Share as PDF…"), R.drawable.ic_share) { shop.make { pdf(share = true) } }
                                 if (item.kind == Kind.TEXT) one(tr("Save as Word…"), R.drawable.ic_text) { shop.make { word() } }
                                 if (item.kind == Kind.SHEET) one(tr("Save as CSV…"), R.drawable.ic_sheet) { shop.make { csv() } }
-                                one(tr("Print…"), R.drawable.ic_print) { shop.make { if (activity != null) work { Paper.print(activity, item); shop.done() } } }
+                                one(tr("Print…"), R.drawable.ic_print) { shop.make { if (activity != null) work { Paper.print(activity, item) } } }
                                 one(tr("Share the File…"), R.drawable.ic_file) { hand(context, shelf, item.file, context.contentResolver.getType(shelf.address(item.file)) ?: "application/octet-stream") }
                                 one(tr("Copy Text"), R.drawable.ic_copy) {
                                     work { file?.let { val text = Engine.read(context, it).text; (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(item.name, text.take(400_000))) } }
@@ -332,10 +345,17 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
 
 private const val WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
-private fun hand(context: Context, shelf: Shelf, file: File, type: String) {
+/** Android calls this only when a destination is chosen. We never need to know which one. */
+class SharedPdf : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) { Shop.of(context).done() }
+}
+
+private fun hand(context: Context, shelf: Shelf, file: File, type: String, exported: Boolean = false) {
     val at = shelf.address(file)
     val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, at).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(file.name, at) }
-    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    val chosen = if (exported) PendingIntent.getBroadcast(context, 0, Intent(context, SharedPdf::class.java),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_CANCEL_CURRENT).intentSender else null
+    context.startActivity(Intent.createChooser(send, null, chosen).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 }
 
 /** What the one purchase adds. */

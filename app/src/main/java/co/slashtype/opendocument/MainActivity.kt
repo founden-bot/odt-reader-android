@@ -11,6 +11,8 @@ import androidx.core.content.IntentCompat
 class MainActivity : ComponentActivity() {
     private val shelf by lazy { Shelf.of(this) }
     private val shop by lazy { Shop.of(this) }
+    // The print sheet pauses the activity. Its result is available on return.
+    var printing: Paper.Printing? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -21,6 +23,17 @@ class MainActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); take(intent) }
     override fun onStart() { super.onStart(); shop.start() }
+    override fun onResume() {
+        super.onResume()
+        val last = printing ?: return
+        printing = null
+        last.returned(shop)
+    }
+    override fun onDestroy() {
+        printing?.close()
+        printing = null
+        super.onDestroy()
+    }
 
     /** A file tapped or shared in another app. */
     private fun take(intent: Intent) {

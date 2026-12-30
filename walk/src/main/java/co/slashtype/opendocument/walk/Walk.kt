@@ -141,7 +141,39 @@ class Walk : Person() {
         phone.pressBack(); rest(); if (!phone.hasObject(By.text("Minutes January"))) { phone.pressBack(); rest() }; see("Minutes January")
     }
 
-    /** The first PDF is free and is a real one; the next asks; the purchase does what was asked for; then CSV, paper and handing on. */
+    /** None of the three ways to back out may use the first export. A finished file does. */
+    @Test fun cancelBeforeSaving() {
+        view(sample("rtf")); see("Maya Orchard")
+        val files = By.pkg(java.util.regex.Pattern.compile(".*documentsui.*"))
+        sign("Save…"); tap("Print…")
+        see(By.pkg("com.android.printspooler"), "the print window", 60)
+        rest(2500); phone.pressBack(); see("Maya Orchard")
+        sign("Save…"); tap("Share as PDF…")
+        assertTrue("the chooser opened", phone.wait(Until.gone(By.desc("Save…")), 45_000))
+        rest(1800); phone.pressBack(); rest()
+        if (!phone.hasObject(By.desc("Save…"))) phone.pressBack()
+        see("Maya Orchard"); sign("Save…"); tap("Save as Word…")
+        see(files, "save after cancelling print and share", 60)
+        rest(1200); phone.pressBack(); rest()
+        if (phone.hasObject(files)) phone.pressBack()
+        see("Maya Orchard"); sign("Save…"); tap("Save as Word…")
+        see(files, "save after cancelling the file picker", 60); keep(); see("Maya Orchard")
+        assertTrue(shell("find /sdcard/Download /sdcard/Documents -name *.docx -size +1k").contains(".docx"))
+        sign("Save…"); tap("Save as Word…"); see("Save and print your documents")
+    }
+
+    /** Names can differ only after the file system's length limit. Still offer every sheet. */
+    @Test fun longSheetNames() {
+        val sheets = listOf("North", "South").joinToString("") { name ->
+            """<table:table table:name="$name"><table:table-row><table:table-cell office:value-type="string"><text:p>$name data</text:p></table:table-cell></table:table-row></table:table>"""
+        }
+        val flat = """<office:document-content $spaces xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><office:body><office:spreadsheet>$sheets</office:spreadsheet></office:body></office:document-content>"""
+        val doc = zip("mimetype" to "application/vnd.oasis.opendocument.spreadsheet", "content.xml" to flat)
+        view(attachment("Statement" + "0".repeat(106) + ".ods", doc))
+        read("North data"); sign("Save…"); tap("Save as CSV…")
+        see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "a place for both sheets", 30)
+    }
+
     /** The way Google's reviewers open what is sold, with the code of this build. */
     @Test fun anAccessCode() {
         fun five(words: String) { val at = see(words).visibleCenter; repeat(5) { phone.click(at.x, at.y); rest(150) }; see("Access code") }

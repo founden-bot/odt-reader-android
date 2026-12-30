@@ -3,6 +3,7 @@
 "CSV files, one for each sheet": "CSVファイル（シートごとに1つ）",
 "Close": "閉じる",
 "Copy Text": "テキストをコピー",
+"Could not export this document. Try another location or check the available space.": "書類を書き出せませんでした。別の保存先を選ぶか、空き容量を確認してください。",
 "Delete": "削除",
 "Find": "検索",
 "Google Play does not answer right now. Please try again later.": "Google Playから応答がありません。しばらくしてからもう一度お試しください。",
