@@ -17,7 +17,10 @@ import java.io.File
 open class Person {
     val APP = "co.slashtype.opendocument"
     val inst = InstrumentationRegistry.getInstrumentation()
-    val phone: UiDevice = UiDevice.getInstance(inst)
+    val phone: UiDevice = run {
+        androidx.test.uiautomator.Configurator.getInstance().uiAutomationFlags = android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
+        UiDevice.getInstance(inst)
+    }
     private val mail = File(inst.targetContext.cacheDir, "mail").apply { mkdirs() }
 
     fun shell(words: String): String = phone.executeShellCommand(words)

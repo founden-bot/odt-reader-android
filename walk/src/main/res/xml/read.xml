@@ -1,0 +1,3 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:packageNames="co.slashtype.opendocument" android:accessibilityEventTypes="typeViewScrolled|typeViewSelected|typeAnnouncement"
+    android:accessibilityFeedbackType="feedbackSpoken" android:isAccessibilityTool="true" />
