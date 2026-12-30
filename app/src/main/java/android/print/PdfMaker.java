@@ -15,6 +15,7 @@ public final class PdfMaker {
         adapter.onStart();
         adapter.onLayout(null, how, new CancellationSignal(), new PrintDocumentAdapter.LayoutResultCallback() {
             @Override public void onLayoutFinished(PrintDocumentInfo info, boolean changed) {
+                android.util.Log.w("READER", "pdf: laid out");
                 adapter.onWrite(new PageRange[] { PageRange.ALL_PAGES }, out, new CancellationSignal(), new PrintDocumentAdapter.WriteResultCallback() {
                     @Override public void onWriteFinished(PageRange[] pages) { adapter.onFinish(); done.done(pages != null && pages.length > 0); }
                     @Override public void onWriteFailed(CharSequence error) { adapter.onFinish(); done.done(false); }

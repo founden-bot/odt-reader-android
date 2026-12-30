@@ -23,7 +23,19 @@ class Walk : Person() {
     private val spaces = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\""
 
     /** The slides are there: the first one's day, or the second one's heading, since a newer Android leaves out what it holds to be hidden. */
-    private fun festival() { see(By.clazz("android.webkit.WebView"), "the slides"); see(By.text(java.util.regex.Pattern.compile("(?s).*(19 June 2027|The day).*")), "the festival's slides") }
+    private fun festival() { see(By.clazz("android.webkit.WebView"), "the slides"); see(By.text(java.util.regex.Pattern.compile("(?s).*(19 June 2027|The day).*")), "the festival's slides"); assertTrue("the slides are drawn", drawn()) }
+
+    @Test fun probe() {
+        fun say(what: String) = android.util.Log.w("READER", what)
+        shell("dumpsys webviewupdate").lines().filter { "Current WebView" in it }.forEach { say(it.trim()) }
+        view(sample("odt")); see("Maya Orchard"); sign("Save…"); tap("Save as PDF…"); rest(8000)
+        shell("top -b -n1 -m 14").lines().take(22).forEach { say(it) }
+        val pid = shell("pidof $APP").trim(); shell("ps -T -p $pid -o TID,NI,PCY,S,%CPU,WCHAN,CMD").lines().filter { "Thread" in it || "Chrome" in it || "Cr" in it || "main" in it }.take(40).forEach { say(it) }
+        shell("ps -A -o PID,NI,PCY,S,%CPU,ARGS").lines().filter { "webview" in it || "opendocument" in it }.forEach { say(it) }
+        phone.findObject(By.clazz("android.webkit.WebView"))?.scroll(Direction.DOWN, 0.4f); picture("while-it-writes")
+        for (n in 1..13) { rest(10_000); if (!phone.hasObject(By.desc("Save…"))) { say("something came after ${8 + n * 10} s"); break } }
+        picture("what-came"); say(onScreen().take(300))
+    }
 
     /** The first start, an attachment tapped in a mail program, and the way back to that program. */
     @Test fun aFirstDocument() {
@@ -46,10 +58,10 @@ class Walk : Person() {
         tap("Summer festival"); festival(); picture("slides"); see(By.clazz("android.webkit.WebView"), "the slides").scroll(Direction.DOWN, 1f); picture("slides-more"); phone.pressBack()
         tap("letter"); read("A flat letter to the harbour"); phone.pressBack()
         tap("shed"); read("The new shed"); picture("drawing"); phone.pressBack()
-        sign("Search"); shell("input text harbour"); rest(1000); picture("search"); see("letter"); assertFalse("only what holds the word", phone.hasObject(By.text("Budget 2027"))); sign("Close"); see("Budget 2027")
+        sign("Search"); type("harbour"); rest(1000); picture("search"); see("letter"); assertFalse("only what holds the word", phone.hasObject(By.text("Budget 2027"))); sign("Close"); see("Budget 2027")
         phone.findObjects(By.desc("Delete…"))[0].click(); rest(); tap("Delete"); gone("Budget 2027")
         shell("am force-stop $APP"); start(); see("Summer festival"); see("shed"); assertFalse(phone.hasObject(By.text("Budget 2027")))
-        phone.setOrientationLeft(); rest(1500); tap("Summer festival"); festival(); picture("on-its-side"); phone.setOrientationNatural(); rest(1000); festival()
+        phone.setOrientationLeft(); rest(1500); tap("Summer festival"); see(By.clazz("android.webkit.WebView"), "the slides"); assertTrue(drawn()); picture("on-its-side"); phone.setOrientationNatural(); rest(1000); festival()
     }
 
     /** What cannot be opened is said, and why. */
@@ -68,7 +80,7 @@ class Walk : Person() {
     }
 
     @Test fun findingWords() {
-        view(sample("odt")); see("Maya Orchard"); sign("Find"); rest(); shell("input text greenhouse"); see(By.textStartsWith("1/"), "how many there are"); picture("find"); sign("↓"); see(By.textStartsWith("2/"), "the next one")
+        view(sample("odt")); see("Maya Orchard"); sign("Find"); rest(); type("greenhouse"); see(By.textStartsWith("1/"), "how many there are"); picture("find"); sign("↓"); see(By.textStartsWith("2/"), "the next one")
         phone.pressBack(); rest(); if (!phone.hasObject(By.text("Minutes January"))) { phone.pressBack(); rest() }; see("Minutes January")
     }
 

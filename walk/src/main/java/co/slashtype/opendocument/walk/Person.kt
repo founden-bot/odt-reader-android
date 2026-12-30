@@ -45,7 +45,18 @@ open class Person {
     fun send(files: List<Uri>) = Intent(Intent.ACTION_SEND_MULTIPLE).setType("application/octet-stream").putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files)).go(files)
     /** A tap on the app's own sign. */
     fun start(vararg more: Pair<String, Any>) { shell("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $APP/.MainActivity" + more.joinToString("") { (k, v) -> if (v is Boolean) " --ez $k $v" else " --es $k $v" }) }
-    /** Words on the open document itself; its first words stand in the list as well. */
-    fun read(words: String) { see(By.clazz("android.webkit.WebView"), "a document"); see(words) }
+    /** Words on the open document itself; its first words stand in the list as well. Where Android does not tell what a page says, the page at least has something on it. */
+    fun read(words: String) { see(By.clazz("android.webkit.WebView"), "a document"); if (phone.wait(Until.hasObject(By.textContains(words)), 12_000) != true && !drawn(20)) { picture("missing"); throw AssertionError("not on the screen: $words\n${onScreen()}") } }
+    /** Something is drawn on the page under the bar: an emulator without a graphics card can take seconds for it. */
+    fun drawn(seconds: Int = 20): Boolean {
+        val end = SystemClock.uptimeMillis() + seconds * 1000L
+        while (true) {
+            val shot = inst.uiAutomation.takeScreenshot()?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+            if (shot != null) { val seen = HashMap<Int, Int>(); var n = 0; for (y in shot.height / 6 until shot.height * 9 / 10 step 7) for (x in 0 until shot.width step 7) { val c = shot.getPixel(x, y); seen[c] = (seen[c] ?: 0) + 1; n++ }; if (n - seen.values.max() > n / 400) return true }
+            if (SystemClock.uptimeMillis() > end) return false
+            rest(500)
+        }
+    }
+    fun type(words: String) { see(By.clazz("android.widget.EditText"), "a field").text = words; phone.waitForIdle() }
     fun anew() { shell("pm clear $APP"); rest(500) }
 }

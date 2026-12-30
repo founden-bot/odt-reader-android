@@ -19,7 +19,7 @@ class Pictures : Person() {
         }
         if (wrong.isNotEmpty()) throw AssertionError(wrong.joinToString("\n"))
     }
-    private fun web() { see(By.clazz("android.webkit.WebView"), "the document"); rest(1800) }
+    private fun web() { see(By.clazz("android.webkit.WebView"), "the document"); drawn(40); rest(2500) }
     private fun shot(name: String) { shell("mkdir -p /sdcard/Download/$room"); shell("screencap -p /sdcard/Download/$room/$name.png") }
     private fun screens() {
         anew(); shell("cmd locale set-app-locales $APP --user 0 --locales ${mapOf("zh-Hans" to "zh-Hans-CN", "zh-Hant" to "zh-Hant-TW")[lang] ?: lang}"); rest(500)

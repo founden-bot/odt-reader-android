@@ -155,7 +155,7 @@ object Engine {
 
     /** The phone's browser engine is from before August 2022: Google Play keeps it current, but a phone without Play, or one never online, has the one it came with. */
     val old: Boolean by lazy { (WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull() ?: 999) < 105 }
-    /** The reader's styles in words such an engine knows: no :where() (so the document's own styles, .s0 and on, are made to weigh more instead), and a slide's sizes by the window's width. */
+    /** The reader's styles in words such an engine knows: no :where() (so the document's own styles, .s0 and on, are made to weigh more instead), and a slide's height and sizes by the window's width. */
     fun older(css: String): String {
         val out = StringBuilder(); var at = 0
         while (true) {
@@ -166,7 +166,7 @@ object Engine {
             out.append(css, next + 7, end - 1); at = end
         }
         out.append(css, at, css.length)
-        return out.replace(Regex("(\\d)cqw")) { it.groupValues[1] + "vw" }.replace(Regex("(?m)^(\\.s[0-9a-z]+)(?=\\{)")) { it.value.repeat(6) }
+        return out.toString().replace("inset:0", "top:0;right:0;bottom:0;left:0").replace(Regex("(?<=\\{)aspect-ratio:([0-9.]+)/([0-9.]+);")) { val (w, h) = it.destructured; "height:%.3fvw;".format(java.util.Locale.ROOT, h.toDouble() / w.toDouble() * 100) }.replace(Regex("(\\d)cqw")) { it.groupValues[1] + "vw" }.replace(Regex("(?m)^(\\.s[0-9a-z]+)(?=\\{)")) { it.value.repeat(6) }
     }
 }
 

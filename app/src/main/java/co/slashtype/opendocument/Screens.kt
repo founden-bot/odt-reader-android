@@ -211,7 +211,11 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
         try {
             if (round > 6) throw Other()
             val one = file ?: withContext(Dispatchers.IO) { OpenFile(item.file) }.also { file = it }
-            making = Glass(context, one, Engine.read(context, one), gone = { web = null; making?.away(); making = null; round++ }, ready = { web = it }).web
+            making = Glass(context, one, Engine.read(context, one), gone = { web = null; making?.away(); making = null; round++ }, ready = { page ->
+                // Shown once it is drawn, and in any case after a moment.
+                val show = Runnable { if (making === page) web = page }
+                page.postVisualStateCallback(1, object : WebView.VisualStateCallback() { override fun onComplete(id: Long) = show.run() }); page.postDelayed(show, 2500)
+            }).web
         } catch (e: CancellationException) { throw e } catch (e: Exception) { shelf.refused = listOf(item.file.name); back() }
     }
     DisposableEffect(item.id) { onDispose { making?.away(); file?.close() } }
