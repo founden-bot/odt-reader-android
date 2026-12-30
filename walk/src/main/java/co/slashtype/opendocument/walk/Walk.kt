@@ -116,7 +116,7 @@ class Walk : Person() {
         shell("mkdir -p /sdcard/Download/$room"); shell("find /sdcard/Download /sdcard/Documents -maxdepth 1 -name *.docx -exec cp {} /sdcard/Download/$room/rtf.docx ;")
         val words = shell("unzip -p /sdcard/Download/$room/rtf.docx word/document.xml"); for (said in listOf("Maya Orchard", "Repair the gate", "<w:tbl>", "<w:numPr>")) assertTrue("the Word file holds: $said", said in words)
         phone.pressBack(); start(); see("Minutes of the meeting"); picture("rtf-in-the-list")
-        shell("am force-stop $APP"); view(attachment("old letter.doc", "{\\rtf1\\ansi A letter from the old computer\\par}".toByteArray())); read("A letter from the old computer"); phone.pressBack()
+        shell("am force-stop $APP"); send(listOf(attachment("old letter.doc", "{\\rtf1\\ansi A letter from the old computer\\par}".toByteArray()))); read("A letter from the old computer"); phone.pressBack()
         view(sample("ods")); read("Greenhouse"); sign("Save…"); see("Save as CSV…"); assertFalse("a spreadsheet is not offered as Word", phone.hasObject(By.text("Save as Word…"))); phone.pressBack()
     }
 
