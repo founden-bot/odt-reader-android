@@ -29,7 +29,11 @@ class Pictures : Person() {
         fun open(ending: String) { see(By.text(names.first { it.endsWith(ending) }.substringBeforeLast('.')), ending).click(); web() }
         open("ods"); shot("sheet"); phone.pressBack(); rest(800)
         open("odp"); shot("slides"); phone.pressBack(); rest(800)
-        open("odt"); val bar = phone.findObjects(By.clickable(true)).filter { it.visibleBounds.top < 400 }.maxBy { it.visibleBounds.right }; bar.click(); rest(1000); shot("menu"); phone.pressBack(); rest(500)
+        open("odt"); val bar = phone.findObjects(By.clickable(true)).filter { it.visibleBounds.top < 400 }.maxBy { it.visibleBounds.right }; bar.click(); rest(1000); shot("menu")
+        // The menu's first line is "Save as PDF…", whatever the language; Android's own window calls its button by the same name everywhere.
+        phone.findObjects(By.pkg(APP).clickable(true)).minBy { it.visibleBounds.top }.click()
+        see(By.res("android:id/button1"), "Android's own place to save", 60).click(); rest(3000)
+        shell("find /sdcard/Download /sdcard/Documents -maxdepth 1 -name *.pdf -exec mv {} /sdcard/Download/$room/made.pdf ;")
         shell("am force-stop $APP")
     }
 }

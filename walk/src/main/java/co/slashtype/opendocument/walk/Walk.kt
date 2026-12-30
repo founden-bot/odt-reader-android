@@ -18,7 +18,7 @@ import java.util.zip.ZipOutputStream
 @RunWith(AndroidJUnit4::class)
 class Walk : Person() {
     override val room get() = "walk"
-    @Before fun fresh() { shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard"); shell("rm -rf /sdcard/Download/Documents /sdcard/Documents/odt"); anew(); phone.pressHome() }
+    @Before fun fresh() { shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard"); shell("find /sdcard/Download /sdcard/Documents -maxdepth 1 -type f -delete"); anew(); phone.pressHome() }
     private fun zip(vararg parts: Pair<String, String>) = ByteArrayOutputStream().also { o -> ZipOutputStream(o).use { z -> parts.forEach { (n, t) -> z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } } }.toByteArray()
     private val spaces = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\""
 
@@ -76,13 +76,13 @@ class Walk : Person() {
         sign("Save…"); tap("Share the File…"); rest(2500); picture("shared-file"); phone.pressBack(); rest(1000)
         view(sample("ods")); see("Greenhouse"); sign("Save…"); tap("Save as CSV…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); picture("csv"); keep()
         see("Greenhouse"); val csv = shell("find /sdcard/Download /sdcard/Documents -name *.csv"); assertTrue("a CSV is there: $csv", "Budget 2027" in csv)
-        assertTrue(shell("cat ${csv.trim().lines()[0].replace(" ", "?")}").contains("Greenhouse"))
+        assertTrue(shell("find /sdcard/Download /sdcard/Documents -name *.csv -exec cat {} ;").contains("Greenhouse"))
         view(sample("odp")); see("19 June 2027"); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); see("19 June 2027")
         view(sample("ods")); see("Greenhouse"); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); see("Greenhouse")
         rest(1500); assertEquals(3, shell("find /sdcard/Download /sdcard/Documents -name *.pdf -size +4k").trim().lines().size)
         shell("am force-stop $APP"); start(); see("Minutes January"); assertFalse("nothing is offered to somebody who bought", phone.hasObject(By.textContains("One purchase adds")))
     }
-    private fun keep() { rest(1500); val b = phone.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("save", 2)).clickable(true)), 15_000) ?: throw AssertionError("no Save button\n${onScreen()}"); b.click(); phone.wait(Until.gone(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*"))), 15_000); rest() }
+    private fun keep() { rest(1500); val b = phone.wait(Until.findObject(By.res("android:id/button1")), 15_000) ?: throw AssertionError("no Save button\n${onScreen()}"); b.click(); phone.wait(Until.gone(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*"))), 15_000); rest() }
 
     @Test fun inTheDark() {
         shell("cmd uimode night yes"); rest(1500)
