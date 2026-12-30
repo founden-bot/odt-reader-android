@@ -225,13 +225,8 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
     }
     DisposableEffect(item.id) { onDispose { making?.away(); file?.close() } }
 
-    // Android tells a screen reader nothing of a page that something lies over, and keeps to that afterwards: once it is free, it is asked again,
-    // and once more a moment later, for a phone that was still busy.
-    val covered = working || more || shelf.reading || shop.asking || shop.coding || shelf.refused.isNotEmpty() || shelf.locked.isNotEmpty()
-    LaunchedEffect(web, covered) {
-        val page = web; if (page == null || covered) return@LaunchedEffect
-        for (wait in listOf(400L, 2000L)) { delay(wait); page.parent?.notifySubtreeAccessibilityStateChanged(page, page, AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE) }
-    }
+    // Android tells a screen reader nothing of a page that something lies over, and keeps to that afterwards: once it is free, it is asked again.
+    LaunchedEffect(web, working) { val page = web; if (page != null && !working) { delay(400); page.parent?.notifySubtreeAccessibilityStateChanged(page, page, AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE) } }
 
     /** Work that takes a moment. What went wrong is said, and never counts as the free first time. */
     fun work(what: suspend () -> Unit) { if (working) return; working = true; scope.launch { try { what() } catch (e: Exception) { android.util.Log.w("READER", "$e") } finally { working = false } } }
