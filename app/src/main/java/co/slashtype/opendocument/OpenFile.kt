@@ -227,6 +227,8 @@ class Glass(context: Context, private val file: OpenFile, page: Page, paper: Str
             useWideViewPort = true
             textZoom = 100
         }
+        web.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        web.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         web.setBackgroundColor(Color.WHITE)
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
@@ -256,7 +258,12 @@ class Glass(context: Context, private val file: OpenFile, page: Page, paper: Str
         web.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
             override fun onLayoutChange(v: View, left: Int, top: Int, right: Int, bottom: Int, l: Int, t: Int, r: Int, b: Int) {
                 if (right <= left || bottom <= top) return
-                web.removeOnLayoutChangeListener(this); web.post { web.loadUrl("https://$HOST/") }
+                web.removeOnLayoutChangeListener(this); web.post {
+                    val am = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+                    android.util.Log.w("READER", "probe: tools ${am.getEnabledAccessibilityServiceList(-1).map { it.id }}")
+                    if (am.isEnabled) web.accessibilityNodeProvider
+                    web.loadUrl("https://$HOST/")
+                }
             }
         })
     }

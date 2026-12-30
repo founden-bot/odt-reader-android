@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <queries><package android:name="co.slashtype.opendocument" /></queries>
     <application>
+        <!-- Test emulator only. Advertises spoken feedback for our package, never reads a window or records events. -->
+        <service android:name=".ReadingTest" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/read" />
+        </service>
         <!-- Hands a document over the way a mail program does with an attachment. -->
         <provider android:name="androidx.core.content.FileProvider" android:authorities="co.slashtype.opendocument.walk.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
