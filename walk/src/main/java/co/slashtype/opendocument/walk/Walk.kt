@@ -38,12 +38,30 @@ class Walk : Person() {
     /** The same document tapped again and again while the list or itself is open: each time Android says what stands on it, as a screen reader needs. */
     @Test fun saidEveryTime() {
         var silent = 0
-        for (round in 0 until 12) {
-            view(sample(if (round % 3 == 1) "rtf" else "odt")); see(By.clazz("android.webkit.WebView"), "a document")
-            if (phone.wait(Until.hasObject(By.textContains("Maya Orchard")), 12_000) != true) { silent++; android.util.Log.w("READER", "round $round: nothing is said of the page"); picture("silent") }
+        for (round in 0 until 30) {
+            val rich = round % 3 == 1
+            view(sample(if (rich) "rtf" else "odt"))
+            see(By.text(if (rich) "Minutes of the meeting" else "Minutes January"), "the requested document")
+            see(By.clazz("android.webkit.WebView"), "a document")
+            if (phone.wait(Until.hasObject(By.textContains("Maya Orchard")), 5_000) != true) { silent++; android.util.Log.w("READER", "round $round: nothing is said of the page"); picture("silent") }
             if (round % 2 == 0) { phone.pressBack(); rest(300L * (round % 5)); start(); see("Minutes January") }
         }
         assertEquals("times nothing was said of the page", 0, silent)
+    }
+
+    /** A second tap from mail while several attachments are still arriving. The last choice stays in front. */
+    @Test fun changingAttachments() {
+        start(); see("Open your ODT and RTF files here")
+        val later = sample("rtf")
+        val batch = listOf(sample("odt"), sample("odp"), sample("ods"), sample("odt"))
+        send(batch)
+        view(later, "application/rtf")
+        see(By.text("Minutes of the meeting"), "the last file")
+        see("Maya Orchard")
+        phone.pressBack(); start()
+        see("Budget 2027"); see("Summer festival"); see("Minutes of the meeting")
+        assertEquals(1, phone.findObjects(By.text("Minutes January")).size)
+        tap("Minutes of the meeting"); see("Maya Orchard")
     }
 
     /** Several at once; every kind shows; the list is searched; one is deleted; all of it is there after the app was closed. */
