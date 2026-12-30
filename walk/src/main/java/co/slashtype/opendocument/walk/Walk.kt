@@ -117,7 +117,11 @@ class Walk : Person() {
     /** Going back while a document is still being laid out is no fault of the document. */
     @Test fun leavingEarly() {
         send(listOf(sample("ods"), sample("odt"))); see("Greenhouse"); phone.pressBack(); see("Minutes January")
-        repeat(6) { n -> phone.findObject(By.text(if (n % 2 == 0) "Minutes January" else "Budget 2027"))?.click(); rest(60L * n); phone.pressBack(); if (!phone.hasObject(By.pkg(APP))) start(); see("Minutes January"); assertFalse("no document is blamed", phone.hasObject(By.textContains("could not be opened"))) }
+        val before = shell("pidof $APP").trim()
+        repeat(72) { turns -> val n = turns % 6; phone.findObject(By.text(if (n % 2 == 0) "Minutes January" else "Budget 2027"))?.click(); rest(60L * n); phone.pressBack(); if (!phone.hasObject(By.pkg(APP))) {
+            android.util.Log.w("READER", "round $turns: $before now ${shell("pidof $APP").trim()} ${onScreen().take(100)}")
+            start()
+        }; see("Minutes January"); assertEquals("app process changed at $turns", before, shell("pidof $APP").trim()); assertFalse("no document is blamed", phone.hasObject(By.textContains("could not be opened"))) }
         tap("Minutes January"); read("Maya Orchard")
     }
 
