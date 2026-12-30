@@ -65,11 +65,11 @@ class Shelf private constructor(private val context: Context) {
                 val same = withContext(Dispatchers.IO) { items.firstOrNull { it.file.nameWithoutExtension == file.nameWithoutExtension && it.file.length() == file.length() && it.file.readBytes().contentEquals(file.readBytes()) } }
                 if (same != null) { place.deleteRecursively(); new += same; continue }
                 val open = withContext(Dispatchers.IO) { OpenFile(file) }
-                val page = try { Engine.read(context, open) } finally { open.close() }
+                val rich = open.rich != null; val page = try { Engine.read(context, open) } finally { open.close() }
                 val words = page.text.take(60_000)
                 new += withContext(Dispatchers.IO) {
                     // An attachment that lost its ending on the way gets the one its content has.
-                    val right = if (file.extension.lowercase() in ENDINGS) file else File(place, file.name + when (page.kind) { Kind.TEXT -> ".odt"; Kind.SHEET -> ".ods"; Kind.SLIDES -> ".odp" }).also { file.renameTo(it) }
+                    val right = if (file.extension.lowercase() in ENDINGS) file else File(place, file.name + when (page.kind) { Kind.TEXT -> if (rich) ".rtf" else ".odt"; Kind.SHEET -> ".ods"; Kind.SLIDES -> ".odp" }).also { file.renameTo(it) }
                     File(place, ABOUT).writeText(JSONObject().put("kind", page.kind.id).put("title", page.title).put("words", words).toString())
                     Item(id, right, page.kind, page.title, words)
                 }
@@ -95,7 +95,7 @@ class Shelf private constructor(private val context: Context) {
 
     companion object {
         private const val ABOUT = "about.json"
-        val ENDINGS = listOf("odt", "ott", "ods", "ots", "odp", "otp", "odg", "otg", "fodt", "fods", "fodp", "fodg")
+        val ENDINGS = listOf("odt", "ott", "ods", "ots", "odp", "otp", "odg", "otg", "fodt", "fods", "fodp", "fodg", "rtf", "doc")
         @Volatile private var one: Shelf? = null
         fun of(context: Context): Shelf = one ?: synchronized(this) { one ?: Shelf(context.applicationContext).also { one = it } }
         /** A name every place a file is saved to can hold. */

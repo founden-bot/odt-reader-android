@@ -47,6 +47,10 @@
                 <data android:mimeType="application/x-vnd.oasis.opendocument.spreadsheet" />
                 <data android:mimeType="application/x-vnd.oasis.opendocument.presentation" />
                 <data android:mimeType="application/x-vnd.oasis.opendocument.graphics" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="text/rtf" />
+                <data android:mimeType="application/x-rtf" />
+                <data android:mimeType="text/richtext" />
             </intent-filter>
             <!-- Mail programs that do not know the kind: the name says it. -->
             <intent-filter>
@@ -83,6 +87,8 @@
                 <data android:pathPattern=".*\\..*\\.fodp" />
                 <data android:pathPattern=".*\\.fodg" />
                 <data android:pathPattern=".*\\..*\\.fodg" />
+                <data android:pathPattern=".*\\.rtf" />
+                <data android:pathPattern=".*\\..*\\.rtf" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -105,6 +111,10 @@
                 <data android:mimeType="application/x-vnd.oasis.opendocument.spreadsheet" />
                 <data android:mimeType="application/x-vnd.oasis.opendocument.presentation" />
                 <data android:mimeType="application/x-vnd.oasis.opendocument.graphics" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="text/rtf" />
+                <data android:mimeType="application/x-rtf" />
+                <data android:mimeType="text/richtext" />
             </intent-filter>
         </activity>
 

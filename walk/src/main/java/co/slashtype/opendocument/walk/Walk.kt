@@ -27,7 +27,7 @@ class Walk : Person() {
 
     /** The first start, an attachment tapped in a mail program, and the way back to that program. */
     @Test fun aFirstDocument() {
-        start(); see("Open your OpenDocument files here"); see("Your files stay on this device."); picture("welcome")
+        start(); see("Open your ODT and RTF files here"); see("Your files stay on this device."); picture("welcome")
         phone.pressHome(); view(sample("odt")); see("Maya Orchard"); picture("text")
         phone.pressBack(); rest(1200); assertFalse("going back leads to the program the file was tapped in", phone.hasObject(By.pkg(APP)))
         start(); see("Minutes January"); see("Text document"); picture("list")
@@ -82,7 +82,7 @@ class Walk : Person() {
         view(attachment("secret.odt", zip("mimetype" to "application/vnd.oasis.opendocument.text", "META-INF/manifest.xml" to "<manifest:manifest><manifest:file-entry><manifest:encryption-data/></manifest:file-entry></manifest:manifest>", "content.xml" to "#")))
         see("“secret.odt” could not be opened."); see("protected with a password"); picture("password"); tap("OK")
         view(attachment("notes.odt", "Just some words".toByteArray())); see("“notes.odt” could not be opened."); see("Another kind of file"); picture("other"); tap("OK")
-        see("Open your OpenDocument files here")
+        see("Open your ODT and RTF files here")
     }
 
     /** Going back while a document is still being laid out is no fault of the document. */
@@ -101,11 +101,23 @@ class Walk : Person() {
     /** The way Google's reviewers open what is sold, with the code of this build. */
     @Test fun anAccessCode() {
         fun five(words: String) { val at = see(words).visibleCenter; repeat(5) { phone.click(at.x, at.y); rest(150) }; see("Access code") }
-        start(); five("Open your OpenDocument files here"); type("not this one"); tap("OK"); see("This code is not right."); picture("code-wrong"); phone.pressBack(); rest(); if (phone.hasObject(By.text("Access code"))) phone.pressBack(); gone("Access code")
+        start(); five("Open your ODT and RTF files here"); type("not this one"); tap("OK"); see("This code is not right."); picture("code-wrong"); phone.pressBack(); rest(); if (phone.hasObject(By.text("Access code"))) phone.pressBack(); gone("Access code")
         view(sample("odt")); see("Maya Orchard"); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); see("Maya Orchard")
         sign("Save…"); tap("Share as PDF…"); five("Save and print your documents"); type("Walk-only"); tap("OK"); see("Everything is open on this device."); picture("code-right"); tap("OK")
         gone("Save and print your documents"); rest(4000); picture("code-shared"); shell("am force-stop $APP"); start(); see("Minutes January"); rest(3000); assertFalse("still open after a new start", phone.hasObject(By.textContains("One purchase adds")))
         view(sample("ods")); read("Greenhouse"); sign("Save…"); tap("Save as CSV…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); read("Greenhouse")
+    }
+
+    /** A Rich Text file opens like the others; saved as a Word file it holds the same words; a spreadsheet has no such line. */
+    @Test fun richTextAndWord() {
+        view(sample("rtf")); see("Maya Orchard"); read("Next meeting"); picture("rtf"); sign("Save…"); picture("menu-word"); tap("Save as Word…")
+        see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); picture("save-word"); keep(); see("Maya Orchard")
+        val made = shell("find /sdcard/Download /sdcard/Documents -name *.docx -size +1k"); assertTrue("a Word file is there: $made", "Minutes of the meeting.docx" in made)
+        shell("mkdir -p /sdcard/Download/$room"); shell("cp ${made.trim().lines().first().replace(" ", "?")} /sdcard/Download/$room/rtf.docx")
+        val words = shell("unzip -p /sdcard/Download/$room/rtf.docx word/document.xml"); for (said in listOf("Maya Orchard", "Repair the gate", "<w:tbl>", "<w:numPr>")) assertTrue("the Word file holds: $said", said in words)
+        phone.pressBack(); start(); see("Minutes of the meeting"); picture("rtf-in-the-list")
+        shell("am force-stop $APP"); view(attachment("old letter.doc", "{\\rtf1\\ansi A letter from the old computer\\par}".toByteArray())); read("A letter from the old computer"); phone.pressBack()
+        view(sample("ods")); read("Greenhouse"); sign("Save…"); see("Save as CSV…"); assertFalse("a spreadsheet is not offered as Word", phone.hasObject(By.text("Save as Word…"))); phone.pressBack()
     }
 
     @Test fun savingAndTheOffer() {
@@ -136,6 +148,6 @@ class Walk : Person() {
 
     /** Files of somebody's own, put on the phone by the workflow (never kept in this repository): each opens, or its name is told. */
     @Test fun theOpenFilesWindow() {
-        start(); tap("Open Files…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's files"); picture("choose"); phone.pressBack(); if (Build.VERSION.SDK_INT > 0) see("Open your OpenDocument files here")
+        start(); tap("Open Files…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's files"); picture("choose"); phone.pressBack(); if (Build.VERSION.SDK_INT > 0) see("Open your ODT and RTF files here")
     }
 }

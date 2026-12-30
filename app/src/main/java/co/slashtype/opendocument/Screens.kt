@@ -116,7 +116,7 @@ private val dark = darkColorScheme(primary = Color(0xFFFF6B52), onPrimary = Colo
                 val close = { shelf.refused = emptyList(); shelf.locked = emptyList() }
                 AlertDialog(onDismissRequest = close, confirmButton = { TextButton(close) { Text("OK") } },
                     title = { Text(tr("“%@” could not be opened.", (shelf.locked + shelf.refused).joinToString(", "))) },
-                    text = { Text(if (shelf.refused.isEmpty()) tr("This file is protected with a password, and this app cannot open it.") else tr("This app opens OpenDocument files: .odt, .ods, .odp and .odg. Another kind of file, or one that did not arrive whole, cannot be read.")) })
+                    text = { Text(if (shelf.refused.isEmpty()) tr("This file is protected with a password, and this app cannot open it.") else tr("This app opens OpenDocument files (.odt, .ods, .odp, .odg) and Rich Text files (.rtf). Another kind of file, or one that did not arrive whole, cannot be read.")) })
             }
         }
     }
@@ -186,8 +186,8 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room).padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 460.dp).padding(top = 56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Box(Modifier.size(96.dp).clip(RoundedCornerShape(24.dp))) { Image(painterResource(R.drawable.ic_back_square), null, Modifier.fillMaxSize()); Image(painterResource(R.drawable.ic_page), null, Modifier.fillMaxSize()) }
-            Text(tr("Open your OpenDocument files here"), Modifier.headline(shop), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Text(tr("Texts (.odt), spreadsheets (.ods) and presentations (.odp) from LibreOffice, OpenOffice and other programs. Tap such a file in your mail or files app and choose ODT Reader: it opens, and it stays in the list here."), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Text(tr("Open your ODT and RTF files here"), Modifier.headline(shop), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(tr("Texts (.odt, .rtf), spreadsheets (.ods) and presentations (.odp) from LibreOffice, OpenOffice and other programs. Tap such a file in your mail or files app and choose ODT Reader: it opens, and it stays in the list here."), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Button(open, contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)) { Text(tr("Open Files…"), style = MaterialTheme.typography.titleMedium) }
             Row(Modifier.padding(top = 10.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -233,6 +233,7 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
     fun saved(good: Boolean) { if (good) { shop.done(); scope.launch { bar.showSnackbar(tr("Saved")) }; if (activity != null) Rating.moment(activity) } }
     fun copy(from: File, to: Uri): Boolean = try { context.contentResolver.openOutputStream(to, "wt")!!.use { out -> from.inputStream().use { it.copyTo(out) } }; true } catch (e: Exception) { false }
     val keepPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { to -> val from = made.firstOrNull(); if (to != null && from != null) work { saved(withContext(Dispatchers.IO) { copy(from, to) }) } }
+    val keepWord = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(WORD)) { to -> val from = made.firstOrNull(); if (to != null && from != null) work { saved(withContext(Dispatchers.IO) { copy(from, to) }) } }
     val keepCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { to -> val from = made.firstOrNull(); if (to != null && from != null) work { saved(withContext(Dispatchers.IO) { copy(from, to) }) } }
     val keepAll = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) work {
@@ -248,6 +249,10 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
         if (!Paper.pdf(activity, item, to)) { Paper.print(activity, item); shop.done(); return@work }
         made = listOf(to)
         if (share) { shop.done(); hand(context, shelf, to, "application/pdf") } else keepPdf.launch(to.name)
+    }
+    fun word() = work {
+        val one = file ?: return@work; val to = File(shelf.outbox(), Shelf.fileName("${item.name}.docx"))
+        Engine.word(context, one, to); made = listOf(to); keepWord.launch(to.name)
     }
     /** Each sheet as a file of its own, with the separator the reader's own spreadsheet program expects. */
     fun csv() = work {
@@ -289,6 +294,7 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
                                 @Composable fun one(words: String, picture: Int, act: () -> Unit) = DropdownMenuItem({ Text(words) }, { more = false; act() }, leadingIcon = { Icon(painterResource(picture), null) }, enabled = web != null)
                                 one(tr("Save as PDF…"), R.drawable.ic_save) { shop.make { pdf(share = false) } }
                                 one(tr("Share as PDF…"), R.drawable.ic_share) { shop.make { pdf(share = true) } }
+                                if (item.kind == Kind.TEXT) one(tr("Save as Word…"), R.drawable.ic_text) { shop.make { word() } }
                                 if (item.kind == Kind.SHEET) one(tr("Save as CSV…"), R.drawable.ic_sheet) { shop.make { csv() } }
                                 one(tr("Print…"), R.drawable.ic_print) { shop.make { if (activity != null) work { Paper.print(activity, item); shop.done() } } }
                                 one(tr("Share the File…"), R.drawable.ic_file) { hand(context, shelf, item.file, context.contentResolver.getType(shelf.address(item.file)) ?: "application/octet-stream") }
@@ -311,6 +317,8 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
         }
     }
 }
+
+private const val WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 private fun hand(context: Context, shelf: Shelf, file: File, type: String) {
     val at = shelf.address(file)
@@ -341,7 +349,7 @@ private fun Modifier.headline(shop: Shop) = pointerInput(shop) {
             Text(tr("Save and print your documents"), Modifier.headline(shop), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Text(tr("Reading is free, without ads and without a limit. One purchase adds, for good:"), Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                for ((picture, words) in listOf(R.drawable.ic_save to tr("PDF files, laid out as the document was made"), R.drawable.ic_sheet to tr("CSV files, one for each sheet"), R.drawable.ic_print to tr("Printing")))
+                for ((picture, words) in listOf(R.drawable.ic_save to tr("PDF files, laid out as the document was made"), R.drawable.ic_text to tr("Word files (.docx), to go on writing in"), R.drawable.ic_sheet to tr("CSV files, one for each sheet"), R.drawable.ic_print to tr("Printing")))
                     Row(verticalAlignment = Alignment.CenterVertically) { Icon(painterResource(picture), null, tint = MaterialTheme.colorScheme.primary); Text(words, Modifier.padding(start = 16.dp)) }
             }
             val price = shop.price
