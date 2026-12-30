@@ -33,23 +33,25 @@ object Paper {
     private suspend fun laid(activity: Activity, file: OpenFile): Ready {
         val page = Engine.read(activity, file, paper = true)
         fun mils(points: Double) = (points * 1000 / 72).roundToInt()
-        val size: MediaSize; val edge: Margins
+        val size: MediaSize; val edge: String
         when (page.kind) {
             // The page itself leaves room at its sides (Glass), so that what stands in the margin, as a letterhead's logo does, is printed too.
-            Kind.TEXT -> { size = MediaSize("document", "Document", mils(page.width), mils(page.height)); edge = Margins(0, mils(page.top), 0, mils(page.bottom)) }
-            Kind.SLIDES -> { size = MediaSize("slides", "Slides", mils(page.width), mils(page.height)); edge = Margins.NO_MARGINS }
+            Kind.TEXT -> { size = MediaSize("document", "Document", mils(page.width), mils(page.height)); edge = "${page.top}pt 0 ${page.bottom}pt" }
+            Kind.SLIDES -> { size = MediaSize("slides", "Slides", mils(page.width), mils(page.height)); edge = "0" }
             Kind.SHEET -> {
                 // A sheet wider than the paper lies on its side.
                 val letter = Locale.getDefault().country in listOf("US", "CA", "MX", "PH", "CO", "CL", "VE", "PR", "GT", "CR", "PA", "DO", "SV", "NI")
                 val upright = if (letter) MediaSize.NA_LETTER else MediaSize.ISO_A4
                 size = if (page.wide > upright.widthMils * 72 / 1000 - 72) upright.asLandscape() else upright
-                edge = Margins(500, 550, 500, 550)
+                edge = "40pt 36pt"
             }
         }
-        val how = PrintAttributes.Builder().setMediaSize(size).setMinMargins(edge).setColorMode(PrintAttributes.COLOR_MODE_COLOR).setResolution(PrintAttributes.Resolution("pdf", "pdf", 600, 600)).build()
+        // The page's own style says its margins (@page), never these settings: given here, the browser of Android 16 writes nothing and never
+        // says so, and Android's print window goes by the printer's instead.
+        val how = PrintAttributes.Builder().setMediaSize(size).setMinMargins(Margins.NO_MARGINS).setColorMode(PrintAttributes.COLOR_MODE_COLOR).setResolution(PrintAttributes.Resolution("pdf", "pdf", 600, 600)).build()
         return withContext(Dispatchers.Main) {
             val shown = CompletableDeferred<Unit>()
-            val web = Glass(activity, file, page, paper = page.width, gone = { shown.completeExceptionally(Engine.Gone()) }, ready = { shown.complete(Unit) }).web
+            val web = Glass(activity, file, page, paper = edge, gone = { shown.completeExceptionally(Engine.Gone()) }, ready = { shown.complete(Unit) }).web
             // It stands in the window, behind everything else: Android lets a page outside of any window rest.
             web.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             activity.findViewById<ViewGroup>(android.R.id.content).addView(web, 0, ViewGroup.LayoutParams((page.width * 96 / 72).roundToInt(), (page.height * 96 / 72).roundToInt()))
@@ -69,7 +71,7 @@ object Paper {
                 PdfMaker.make(one.web.createPrintDocumentAdapter(item.name), one.how, out) { try { out.close() } catch (e: Exception) { }; android.util.Log.w("READER", "pdf: $it, ${to.length()} bytes"); made.complete(it) }
             } catch (e: Throwable) { android.util.Log.w("READER", "pdf: $e"); made.complete(false) }
         }
-        val good = withTimeoutOrNull(120_000) { made.await() } == true && to.length() > 200
+        val good = withTimeoutOrNull(60_000) { made.await() } == true && to.length() > 200
         withContext(Dispatchers.Main) { one.close() }
         if (!good) to.delete()
         return good

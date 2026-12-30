@@ -25,18 +25,6 @@ class Walk : Person() {
     /** The slides are there: the first one's day, or the second one's heading, since a newer Android leaves out what it holds to be hidden. */
     private fun festival() { see(By.clazz("android.webkit.WebView"), "the slides"); see(By.text(java.util.regex.Pattern.compile("(?s).*(19 June 2027|The day).*")), "the festival's slides"); assertTrue("the slides are drawn", drawn()) }
 
-    @Test fun probe() {
-        fun say(what: String) = android.util.Log.w("READER", what)
-        shell("dumpsys webviewupdate").lines().filter { "Current WebView" in it }.forEach { say(it.trim()) }
-        view(sample("odt")); see("Maya Orchard"); sign("Save…"); tap("Save as PDF…"); rest(8000)
-        shell("top -b -n1 -m 14").lines().take(22).forEach { say(it) }
-        val pid = shell("pidof $APP").trim(); shell("ps -T -p $pid -o TID,NI,PCY,S,%CPU,WCHAN,CMD").lines().filter { "Thread" in it || "Chrome" in it || "Cr" in it || "main" in it }.take(40).forEach { say(it) }
-        shell("ps -A -o PID,NI,PCY,S,%CPU,ARGS").lines().filter { "webview" in it || "opendocument" in it }.forEach { say(it) }
-        phone.findObject(By.clazz("android.webkit.WebView"))?.scroll(Direction.DOWN, 0.4f); picture("while-it-writes")
-        for (n in 1..13) { rest(10_000); if (!phone.hasObject(By.desc("Save…"))) { say("something came after ${8 + n * 10} s"); break } }
-        picture("what-came"); say(onScreen().take(300))
-    }
-
     /** The first start, an attachment tapped in a mail program, and the way back to that program. */
     @Test fun aFirstDocument() {
         start(); see("Open your OpenDocument files here"); see("Your files stay on this device."); picture("welcome")

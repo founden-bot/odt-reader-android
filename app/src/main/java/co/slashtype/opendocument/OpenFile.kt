@@ -180,7 +180,7 @@ private fun nothing() = WebResourceResponse("text/plain", "utf-8", 404, "Nothing
  * document's own pictures or nothing, and the page's first lines allow no other source and no script.
  */
 @SuppressLint("SetJavaScriptEnabled")
-class Glass(context: Context, private val file: OpenFile, page: Page, paper: Double? = null, private val gone: () -> Unit, private val ready: (WebView) -> Unit) {
+class Glass(context: Context, private val file: OpenFile, page: Page, paper: String? = null, private val gone: () -> Unit, private val ready: (WebView) -> Unit) {
     val web = WebView(context)
     private val html = whole(page, paper).toByteArray()
 
@@ -232,10 +232,11 @@ class Glass(context: Context, private val file: OpenFile, page: Page, paper: Dou
     companion object {
         private const val HOST = "document.invalid"
 
-        /** The page around a document: on a phone the words fill the width, on a tablet and on paper they stand as on their own sheet. */
-        fun whole(page: Page, paper: Double?): String {
+        /** The page around a document: on a phone the words fill the width, on a tablet and on paper they stand as on their own sheet. [paper]: the sheet's margins, when it is printed. */
+        fun whole(page: Page, paper: String?): String {
             var look = "html{-webkit-text-size-adjust:100%;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0}"
             val (top, right, bottom, left) = listOf(page.top, page.right, page.bottom, page.left)
+            if (paper != null) look += "@page{margin:$paper}"
             look += when (page.kind) {
                 Kind.TEXT -> if (paper != null) "body{box-sizing:border-box;padding:0 ${right}pt 0 ${left}pt}.doc.text>:first-child,.doc.text>:first-child>:first-child,.doc.text>:first-child+.p{break-before:auto!important}.doc.text .under{max-height:${(page.height - top - bottom).toInt() - 2}pt}"
                     else "body{background:#fff}.doc.text{padding:20px 18px 90px;overflow-x:hidden}@media(min-width:700px){body{background:#e4e6ea}.doc.text{box-sizing:border-box;max-width:${page.width.toInt()}pt;margin:24px auto 90px;padding:${top.toInt()}pt ${right.toInt()}pt ${bottom.toInt()}pt ${left.toInt()}pt;box-shadow:0 1px 6px #0003}}"
