@@ -38,9 +38,22 @@ class Walk : Person() {
     /** The same document tapped again and again while the list or itself is open: each time Android says what stands on it, as a screen reader needs. */
     @Test fun saidEveryTime() {
         var silent = 0
-        for (round in 0 until 12) {
-            view(sample(if (round % 3 == 1) "rtf" else "odt")); see(By.clazz("android.webkit.WebView"), "a document")
-            if (phone.wait(Until.hasObject(By.textContains("Maya Orchard")), 12_000) != true) { silent++; android.util.Log.w("READER", "round $round: nothing is said of the page"); picture("silent") }
+        for (round in 0 until 24) {
+            view(sample(if (round % 3 == 1) "rtf" else "odt")); see(By.text(if (round % 3 == 1) "Minutes of the meeting" else "Minutes January"), "expected title")
+            see(By.clazz("android.webkit.WebView"), "a document")
+            if (phone.wait(Until.hasObject(By.textContains("Maya Orchard")), 5_000) != true) {
+                silent++
+                fun status(): String {
+                    val view = phone.findObject(By.clazz("android.webkit.WebView"))
+                    return "children=${view?.childCount} words=${onScreen().take(120)}"
+                }
+                val prev=status()
+                if (Build.VERSION.SDK_INT >= 34) inst.uiAutomation.clearCache()
+                val now=status()
+                rest(250)
+                android.util.Log.w("READER", "round $round, $prev, uncached $now, then ${status()}")
+                picture("silent")
+            }
             if (round % 2 == 0) { phone.pressBack(); rest(300L * (round % 5)); start(); see("Minutes January") }
         }
         assertEquals("times nothing was said of the page", 0, silent)
