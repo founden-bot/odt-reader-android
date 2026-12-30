@@ -1,0 +1,13 @@
+name: render
+on: { push: { branches: ['check-in-**'] } }
+permissions: { contents: write }
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libreoffice-writer poppler-utils fonts-liberation fonts-crosextra-carlito fonts-noto-cjk >/dev/null
+      - run: |
+          mkdir out; cd docs; soffice --headless --convert-to pdf --outdir ../out * >/dev/null 2>&1; cd ../out
+          for f in *.pdf; do pdftoppm -r 60 -l 4 -png "$f" "${f%.pdf}"; pdftotext -layout "$f" "${f%.pdf}.txt"; done; rm -f *.pdf; ls
+          B=check-out-${GITHUB_REF_NAME#check-in-}; git checkout -q --orphan "$B"; git rm -rq --cached ..; git add .; git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm out; git push -qf origin "$B"
