@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,6 +80,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -109,6 +111,7 @@ private val dark = darkColorScheme(primary = Color(0xFFFF6B52), onPrimary = Colo
             } else Home(shelf, shop)
             if (shelf.reading) Wait()
             if (shop.asking) Offer(shop)
+            if (shop.coding) Code(shop)
             if (shelf.refused.isNotEmpty() || shelf.locked.isNotEmpty()) {
                 val close = { shelf.refused = emptyList(); shelf.locked = emptyList() }
                 AlertDialog(onDismissRequest = close, confirmButton = { TextButton(close) { Text("OK") } },
@@ -133,11 +136,11 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { scope.launch { shelf.outside = false; shelf.open(it) } }
     val open = { choose.launch(arrayOf("*/*")) }
     var asked by remember { mutableStateOf<String?>(null) }
-    if (shelf.items.isEmpty()) { Welcome(open); return }
+    if (shelf.items.isEmpty()) { Welcome(open, shop); return }
     BackHandler(asked != null) { asked = null }
     Scaffold(topBar = {
         TopAppBar(
-            title = { val a = asked; if (a == null) Text("ODT Reader", fontWeight = FontWeight.SemiBold) else Asked(a, tr("Search")) { asked = it } },
+            title = { val a = asked; if (a == null) Text("ODT Reader", Modifier.headline(shop), fontWeight = FontWeight.SemiBold) else Asked(a, tr("Search")) { asked = it } },
             navigationIcon = { if (asked != null) Sign(R.drawable.ic_back, tr("Close")) { asked = null } },
             actions = { if (asked == null) { Sign(R.drawable.ic_search, tr("Search")) { asked = "" }; Sign(R.drawable.ic_folder, tr("Open Files…"), open) } },
         )
@@ -179,11 +182,11 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
 }
 
 /** What a person sees before the first file, and how a file gets here. */
-@Composable private fun Welcome(open: () -> Unit) = Scaffold { room ->
+@Composable private fun Welcome(open: () -> Unit, shop: Shop) = Scaffold { room ->
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room).padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 460.dp).padding(top = 56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Box(Modifier.size(96.dp).clip(RoundedCornerShape(24.dp))) { Image(painterResource(R.drawable.ic_back_square), null, Modifier.fillMaxSize()); Image(painterResource(R.drawable.ic_page), null, Modifier.fillMaxSize()) }
-            Text(tr("Open your OpenDocument files here"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(tr("Open your OpenDocument files here"), Modifier.headline(shop), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Text(tr("Texts (.odt), spreadsheets (.ods) and presentations (.odp) from LibreOffice, OpenOffice and other programs. Tap such a file in your mail or files app and choose ODT Reader: it opens, and it stays in the list here."), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Button(open, contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)) { Text(tr("Open Files…"), style = MaterialTheme.typography.titleMedium) }
             Row(Modifier.padding(top = 10.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -316,11 +319,26 @@ private fun hand(context: Context, shelf: Shelf, file: File, type: String) {
 }
 
 /** What the one purchase adds. */
+@Composable private fun Code(shop: Shop) {
+    var words by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    var right by remember { mutableStateOf(false) }
+    AlertDialog(onDismissRequest = shop::coded, confirmButton = { TextButton({ if (right) shop.coded() else if (shop.access(words)) right = true else wrong = true }) { Text("OK") } },
+        title = { Text("Access code") },
+        text = { if (right) Text("Everything is open on this device.") else TextField(words, { words = it; wrong = false }, singleLine = true, isError = wrong, supportingText = { if (wrong) Text("This code is not right.") }) })
+}
+
+/** Five taps on a headline open the window for the reviewers' code (Shop.kt). In English only: nobody else is told of it. */
+private fun Modifier.headline(shop: Shop) = pointerInput(shop) {
+    var taps = 0; var last = 0L
+    detectTapGestures { val now = android.os.SystemClock.uptimeMillis(); taps = if (now - last < 3000) taps + 1 else 1; last = now; if (taps == 5) { taps = 0; shop.coding = true } }
+}
+
 @Composable private fun Offer(shop: Shop) {
     val activity: Activity? = LocalActivity.current
     ModalBottomSheet(onDismissRequest = shop::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(tr("Save and print your documents"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(tr("Save and print your documents"), Modifier.headline(shop), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Text(tr("Reading is free, without ads and without a limit. One purchase adds, for good:"), Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 for ((picture, words) in listOf(R.drawable.ic_save to tr("PDF files, laid out as the document was made"), R.drawable.ic_sheet to tr("CSV files, one for each sheet"), R.drawable.ic_print to tr("Printing")))

@@ -98,6 +98,16 @@ class Walk : Person() {
     }
 
     /** The first PDF is free and is a real one; the next asks; the purchase does what was asked for; then CSV, paper and handing on. */
+    /** The way Google's reviewers open what is sold, with the code of this build. */
+    @Test fun anAccessCode() {
+        fun five(words: String) { val at = see(words).visibleCenter; repeat(5) { phone.click(at.x, at.y); rest(150) }; see("Access code") }
+        start(); five("Open your OpenDocument files here"); type("not this one"); tap("OK"); see("This code is not right."); picture("code-wrong"); phone.pressBack(); rest(); if (phone.hasObject(By.text("Access code"))) phone.pressBack(); gone("Access code")
+        view(sample("odt")); see("Maya Orchard"); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); see("Maya Orchard")
+        sign("Save…"); tap("Share as PDF…"); five("Save and print your documents"); type("Walk-only"); tap("OK"); see("Everything is open on this device."); picture("code-right"); tap("OK")
+        gone("Save and print your documents"); rest(4000); picture("code-shared"); shell("am force-stop $APP"); start(); see("Minutes January"); rest(3000); assertFalse("still open after a new start", phone.hasObject(By.textContains("One purchase adds")))
+        view(sample("ods")); read("Greenhouse"); sign("Save…"); tap("Save as CSV…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); read("Greenhouse")
+    }
+
     @Test fun savingAndTheOffer() {
         view(sample("odt")); see("Maya Orchard")
         sign("Save…"); picture("menu"); tap("Save as PDF…")
