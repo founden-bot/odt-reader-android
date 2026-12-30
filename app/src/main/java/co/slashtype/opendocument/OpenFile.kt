@@ -256,7 +256,10 @@ class Glass(context: Context, private val file: OpenFile, page: Page, paper: Str
         web.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
             override fun onLayoutChange(v: View, left: Int, top: Int, right: Int, bottom: Int, l: Int, t: Int, r: Int, b: Int) {
                 if (right <= left || bottom <= top) return
-                web.removeOnLayoutChangeListener(this); web.post { web.loadUrl("https://$HOST/") }
+                web.removeOnLayoutChangeListener(this); web.post {
+                    if (context.getSystemService(android.view.accessibility.AccessibilityManager::class.java).isEnabled) web.accessibilityNodeProvider
+                    web.loadUrl("https://$HOST/")
+                }
             }
         })
     }
@@ -277,7 +280,8 @@ class Glass(context: Context, private val file: OpenFile, page: Page, paper: Str
                 Kind.SHEET -> if (paper != null) ".sheet+.sheet{break-before:page}.doc .grid table,.doc .grid thead th,.doc .grid tbody th{position:static}.doc .grid tr{break-inside:avoid}"
                     else "html,body{height:100%}.doc.sheet{height:100vh;display:flex;flex-direction:column}.doc.sheet>.tabs{flex:none}.doc.sheet>section{flex:1;min-height:0}.doc.sheet>section::after{content:\"\";display:block;height:80px}"
             }
-            val all = "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https://$HOST data:; style-src 'unsafe-inline'\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=6\"><style>${page.css}\n$look</style></head><body>${page.body}</body></html>"
+            val body = if (paper == null) page.body.replaceFirst("<div ", "<div role='main' aria-hidden='true' ") else page.body
+            val all = "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https://$HOST data:; style-src 'unsafe-inline'\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=6\"><style>${page.css}\n$look</style></head><body>$body</body></html>"
             return all.replace("odf-file:", "https://$HOST/f/").let { if (Engine.old && page.kind == Kind.SLIDES) it.replace(Regex("(\\d)cqw")) { n -> n.groupValues[1] + "vw" } else it }
         }
     }

@@ -20,7 +20,7 @@ import com.android.billingclient.api.QueryPurchasesParams
 import java.security.MessageDigest
 
 /**
- * The one thing the app sells, paid once through Google Play: saving as PDF and CSV, and printing. Reading is free, and so is the first
+ * The one thing the app sells, paid once through Google Play: saving as PDF, Word and CSV, and printing. Reading is free, and so is the first
  * file made or printed; one that fails does not count. The same line between free and sold as on the iPhone (mac/small-apps/Shop.swift).
  */
 class Shop private constructor(context: Context) {
