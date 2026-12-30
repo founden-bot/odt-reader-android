@@ -52,6 +52,18 @@ class Walk : Person() {
         phone.setOrientationLeft(); rest(1500); tap("Summer festival"); see(By.clazz("android.webkit.WebView"), "the slides"); assertTrue(drawn()); picture("on-its-side"); phone.setOrientationNatural(); rest(1000); festival()
     }
 
+    /** Documents opened and closed again and again, each time after another moment: the app lives through all of it. */
+    @Test fun inAndOut() {
+        send(listOf(sample("ods"), sample("odp"), sample("odt"))); see(By.clazz("android.webkit.WebView"), "a document"); phone.pressBack(); see("Budget 2027")
+        var pid = shell("pidof $APP").trim(); var died = 0
+        for (round in 0 until 40) {
+            see(listOf("Budget 2027", "Summer festival", "Minutes January")[round % 3]).click(); see(By.clazz("android.webkit.WebView"), "a document"); see(By.desc("Save…"), "its menu"); rest(100L * (round % 14)); phone.pressBack()
+            val list = phone.wait(Until.hasObject(By.text("Budget 2027")), 6_000) == true; val now = shell("pidof $APP").trim()
+            if (now != pid || !list) { died++; android.util.Log.w("READER", "round $round: the app went away ($pid, $now, the list: $list)"); start(); see("Budget 2027"); pid = shell("pidof $APP").trim() }
+        }
+        assertEquals("times the app went away", 0, died)
+    }
+
     /** What cannot be opened is said, and why. */
     @Test fun whatItCannotOpen() {
         view(attachment("secret.odt", zip("mimetype" to "application/vnd.oasis.opendocument.text", "META-INF/manifest.xml" to "<manifest:manifest><manifest:file-entry><manifest:encryption-data/></manifest:file-entry></manifest:manifest>", "content.xml" to "#")))
