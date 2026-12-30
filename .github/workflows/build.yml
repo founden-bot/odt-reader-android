@@ -33,6 +33,7 @@ jobs:
           adb install -r out/app.apk; adb install -r out/walk.apk; adb shell pm list instrumentation; adb shell dumpsys package com.google.android.webview | grep -m1 versionName; adb logcat -c
           timeout 1200 adb shell am instrument -w -e class co.slashtype.opendocument.walk.Walk${{ inputs.only }} co.slashtype.opendocument.walk/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s READER:V TestRunner:I AndroidRuntime:E chromium:I cr_AwPdfExporter:V cr_PrintDocumentAdapter:V ActivityTaskManager:W | grep -v 'TestRunner: 	at' | cut -c1-300 | tail -150
+          echo "--- what crashed"; adb logcat -b crash -d | cut -c1-240 | tail -90; adb logcat -d | grep -E 'Killing|lowmemorykiller|has died' | grep -i opendocument | cut -c1-240 | tail -20
           W="walk-$(echo ${{ matrix.phone }} | cut -c1-2)"; mkdir "$W"; adb pull /sdcard/Download "$W" || true; adb pull /sdcard/Documents "$W" || true; tar cf "$W.tar" "$W"; gh release upload "build-$BUILD_NUMBER" "$W.tar" --clobber
           ! grep -q '^FAILURES' result.txt && grep -q '^OK (' result.txt
   pictures:
