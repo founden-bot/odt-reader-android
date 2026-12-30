@@ -40,10 +40,10 @@ open class Person {
     fun attachment(name: String, bytes: ByteArray): Uri = File(mail, name).run { writeBytes(bytes); FileProvider.getUriForFile(inst.targetContext, "co.slashtype.opendocument.walk.files", this) }
     fun sample(ending: String, lang: String = "en"): Uri { val at = inst.context.assets; val name = at.list("samples/$lang")!!.first { it.endsWith(ending) }; return attachment(name, at.open("samples/$lang/$name").use { it.readBytes() }) }
     val kinds = mapOf("odt" to "text", "ods" to "spreadsheet", "odp" to "presentation", "odg" to "graphics")
-    /** Android holds back a start that comes right after the home button was pressed, so it is asked for once more. */
+    /** Android holds back a start that comes right after the home button was pressed or while it is still starting up, so it is asked for again. */
     private fun Intent.go(files: List<Uri>) {
         setPackage(APP); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION); clipData = ClipData.newRawUri("", files[0]).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } }
-        inst.targetContext.startActivity(this); if (phone.wait(Until.hasObject(By.pkg(APP)), 9_000) != true) inst.targetContext.startActivity(this)
+        for (time in 0 until 4) { inst.targetContext.startActivity(this); if (phone.wait(Until.hasObject(By.pkg(APP)), 9_000) == true) break }
     }
     /** A tap on an attachment. */
     fun view(file: Uri, type: String? = null) = Intent(Intent.ACTION_VIEW).setDataAndType(file, type ?: kinds[file.toString().substringAfterLast('.')]?.let { "application/vnd.oasis.opendocument.$it" } ?: "application/octet-stream").go(listOf(file))

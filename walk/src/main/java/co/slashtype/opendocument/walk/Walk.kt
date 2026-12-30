@@ -35,6 +35,17 @@ class Walk : Person() {
         view(sample("odt")); see("Maya Orchard"); start(); rest(); phone.pressBack(); start(); see("Minutes January"); assertEquals(1, phone.findObjects(By.text("Minutes January")).size)
     }
 
+    /** The same document tapped again and again while the list or itself is open: each time Android says what stands on it, as a screen reader needs. */
+    @Test fun saidEveryTime() {
+        var silent = 0
+        for (round in 0 until 12) {
+            view(sample(if (round % 3 == 1) "rtf" else "odt")); see(By.clazz("android.webkit.WebView"), "a document")
+            if (phone.wait(Until.hasObject(By.textContains("Maya Orchard")), 12_000) != true) { silent++; android.util.Log.w("READER", "round $round: nothing is said of the page"); picture("silent") }
+            if (round % 2 == 0) { phone.pressBack(); rest(300L * (round % 5)); start(); see("Minutes January") }
+        }
+        assertEquals("times nothing was said of the page", 0, silent)
+    }
+
     /** Several at once; every kind shows; the list is searched; one is deleted; all of it is there after the app was closed. */
     @Test fun everyKind() {
         val flat = "<?xml version=\"1.0\"?>\n<office:document $spaces office:mimetype=\"application/vnd.oasis.opendocument.text\"><office:body><office:text><text:p>A flat letter to the harbour</text:p></office:text></office:body></office:document>"
