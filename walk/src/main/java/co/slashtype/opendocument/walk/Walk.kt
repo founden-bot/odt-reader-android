@@ -97,7 +97,7 @@ class Walk : Person() {
     @Test fun newAndOut() {
         var died = 0
         for (round in 0 until 16) {
-            anew(); phone.pressHome(); send(listOf(sample("ods"), sample("odp"))); see("Greenhouse"); rest(500L + 100 * (round % 6)); inst.uiAutomation.takeScreenshot(); phone.pressBack()
+            anew(); send(listOf(sample("ods"), sample("odp"))); see("Greenhouse"); rest(500L + 100 * (round % 6)); inst.uiAutomation.takeScreenshot(); phone.pressBack()
             if (phone.wait(Until.hasObject(By.text("Budget 2027")), 7_000) != true) {
                 died++; android.util.Log.w("READER", "round $round: ${onScreen().take(120)}")
                 shell("dumpsys activity exit-info $APP").lines().filter { "reason=" in it || "description=" in it }.take(3).forEach { android.util.Log.w("READER", it.trim()) }

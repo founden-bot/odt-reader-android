@@ -1,9 +1,12 @@
 package co.slashtype.opendocument.walk
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.SystemClock
+import android.widget.Button
 import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -12,6 +15,27 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.io.File
+
+/** A foreground sender in the walk APK only. The test taps a real attachment button. */
+class Mail : Activity() {
+    companion object {
+        const val OPEN = "Open attachment"
+        @Volatile var attachment: Intent? = null
+    }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        setContentView(Button(this).apply {
+            text = OPEN
+            isAllCaps = false
+            setOnClickListener {
+                val file = attachment ?: return@setOnClickListener
+                attachment = null
+                startActivity(file)
+            }
+        })
+    }
+}
 
 /** What a person has: eyes, a finger, and a mail program with attachments. */
 open class Person {
@@ -40,10 +64,22 @@ open class Person {
     fun attachment(name: String, bytes: ByteArray): Uri = File(mail, name).run { writeBytes(bytes); FileProvider.getUriForFile(inst.targetContext, "co.slashtype.opendocument.walk.files", this) }
     fun sample(ending: String, lang: String = "en"): Uri { val at = inst.context.assets; val name = at.list("samples/$lang")!!.first { it.endsWith(ending) }; return attachment(name, at.open("samples/$lang/$name").use { it.readBytes() }) }
     val kinds = mapOf("odt" to "text", "ods" to "spreadsheet", "odp" to "presentation", "odg" to "graphics")
-    /** Android holds back a start that comes right after the home button was pressed or while it is still starting up, so it is asked for again. */
+    /** A background test process cannot reliably open another app from the home screen.
+     *  With the reader already visible, deliver the next intent immediately to exercise competing imports. */
     private fun Intent.go(files: List<Uri>) {
         setPackage(APP); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION); clipData = ClipData.newRawUri("", files[0]).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } }
-        for (time in 0 until 4) { inst.targetContext.startActivity(this); if (phone.wait(Until.hasObject(By.pkg(APP)), 9_000) == true) break }
+        if (phone.hasObject(By.pkg(APP))) {
+            inst.targetContext.startActivity(this)
+            return
+        }
+        Mail.attachment = this
+        shell("am start -W -n $APP.walk/.Mail")
+        see(By.text(Mail.OPEN), "an attachment in the sender").click()
+        if (phone.wait(Until.hasObject(By.pkg(APP)), 30_000) != true) {
+            picture("missing-reader")
+            val exit = shell("dumpsys activity exit-info $APP").lines().firstOrNull { "reason=" in it }
+            throw AssertionError("Reader did not open from mail: ${onScreen()}, last exit: $exit")
+        }
     }
     /** A tap on an attachment. */
     fun view(file: Uri, type: String? = null) = Intent(Intent.ACTION_VIEW).setDataAndType(file, type ?: kinds[file.toString().substringAfterLast('.')]?.let { "application/vnd.oasis.opendocument.$it" } ?: "application/octet-stream").go(listOf(file))
@@ -63,5 +99,8 @@ open class Person {
         }
     }
     fun type(words: String) { see(By.clazz("android.widget.EditText"), "a field").text = words; phone.waitForIdle() }
-    fun anew() { shell("pm clear $APP"); rest(500) }
+    fun anew() {
+        check("Success" in shell("pm clear $APP"))
+        check(phone.wait(Until.gone(By.pkg(APP)), 10_000)) { "The last reader window is still on screen" }
+    }
 }

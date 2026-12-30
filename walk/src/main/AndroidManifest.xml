@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <queries><package android:name="co.slashtype.opendocument" /></queries>
     <application>
+        <activity android:name=".Mail" android:exported="true" android:launchMode="singleTop" />
         <!-- Hands a document over the way a mail program does with an attachment. -->
         <provider android:name="androidx.core.content.FileProvider" android:authorities="co.slashtype.opendocument.walk.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
