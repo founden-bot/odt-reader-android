@@ -8,6 +8,8 @@ import android.print.PrintAttributes
 import android.print.PrintAttributes.Margins
 import android.print.PrintAttributes.MediaSize
 import android.print.PrintManager
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -19,13 +21,17 @@ import kotlin.math.roundToInt
 
 /** The document on paper: a text on the sheet its writer chose, a slide on a page of its own, a spreadsheet on Letter or A4. */
 object Paper {
-    private class Ready(val web: WebView, val how: PrintAttributes, val file: OpenFile)
+    private class Ready(val web: WebView, val how: PrintAttributes, val file: OpenFile) { fun close() { (web.parent as? ViewGroup)?.removeView(web); web.destroy(); file.close() } }
     /** Held while Android's print window reads from it. */
     private var printing: Ready? = null
 
-    private suspend fun ready(context: Context, item: Shelf.Item): Ready {
+    private suspend fun ready(activity: Activity, item: Shelf.Item): Ready = Engine.again {
         val file = withContext(Dispatchers.IO) { OpenFile(item.file) }
-        val page = Engine.read(context, file, paper = true)
+        try { laid(activity, file) } catch (e: Throwable) { file.close(); throw e }
+    }
+
+    private suspend fun laid(activity: Activity, file: OpenFile): Ready {
+        val page = Engine.read(activity, file, paper = true)
         fun mils(points: Double) = (points * 1000 / 72).roundToInt()
         val size: MediaSize; val edge: Margins
         when (page.kind) {
@@ -41,23 +47,30 @@ object Paper {
             }
         }
         val how = PrintAttributes.Builder().setMediaSize(size).setMinMargins(edge).setColorMode(PrintAttributes.COLOR_MODE_COLOR).setResolution(PrintAttributes.Resolution("pdf", "pdf", 600, 600)).build()
-        val shown = CompletableDeferred<WebView>()
-        withContext(Dispatchers.Main) { val glass = Glass(context, file, page, paper = page.width, ready = { shown.complete(it) }); glass.web.layout(0, 0, (page.width * 96 / 72).roundToInt(), (page.height * 96 / 72).roundToInt()) }
-        val web = withTimeoutOrNull(60_000) { shown.await() } ?: throw Other()
-        return Ready(web, how, file)
+        return withContext(Dispatchers.Main) {
+            val shown = CompletableDeferred<Unit>()
+            val web = Glass(activity, file, page, paper = page.width, gone = { shown.completeExceptionally(Engine.Gone()) }, ready = { shown.complete(Unit) }).web
+            // It stands in the window, behind everything else: Android lets a page outside of any window rest.
+            web.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            activity.findViewById<ViewGroup>(android.R.id.content).addView(web, 0, ViewGroup.LayoutParams((page.width * 96 / 72).roundToInt(), (page.height * 96 / 72).roundToInt()))
+            val one = Ready(web, how, file)
+            try { withTimeoutOrNull(60_000) { shown.await() } ?: throw Other() } catch (e: Throwable) { one.close(); throw e }
+            one
+        }
     }
 
     /** Writes the document as a PDF. False when this phone does not let an app do that by itself: the print window does it then. */
-    suspend fun pdf(context: Context, item: Shelf.Item, to: File): Boolean {
-        val one = ready(context, item); val made = CompletableDeferred<Boolean>()
+    suspend fun pdf(activity: Activity, item: Shelf.Item, to: File): Boolean {
+        val one = ready(activity, item); val made = CompletableDeferred<Boolean>()
         withContext(Dispatchers.Main) {
             try {
+                android.util.Log.w("READER", "pdf: the page is ready")
                 val out = ParcelFileDescriptor.open(to, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
-                PdfMaker.make(one.web.createPrintDocumentAdapter(item.name), one.how, out) { try { out.close() } catch (e: Exception) { }; made.complete(it) }
+                PdfMaker.make(one.web.createPrintDocumentAdapter(item.name), one.how, out) { try { out.close() } catch (e: Exception) { }; android.util.Log.w("READER", "pdf: $it, ${to.length()} bytes"); made.complete(it) }
             } catch (e: Throwable) { android.util.Log.w("READER", "pdf: $e"); made.complete(false) }
         }
         val good = withTimeoutOrNull(120_000) { made.await() } == true && to.length() > 200
-        withContext(Dispatchers.Main) { one.web.destroy(); one.file.close() }
+        withContext(Dispatchers.Main) { one.close() }
         if (!good) to.delete()
         return good
     }
@@ -66,7 +79,7 @@ object Paper {
     suspend fun print(activity: Activity, item: Shelf.Item) {
         val one = ready(activity, item)
         withContext(Dispatchers.Main) {
-            printing?.let { it.web.destroy(); it.file.close() }
+            printing?.close()
             printing = one
             (activity.getSystemService(Context.PRINT_SERVICE) as PrintManager).print(item.name, one.web.createPrintDocumentAdapter(item.name), one.how)
         }

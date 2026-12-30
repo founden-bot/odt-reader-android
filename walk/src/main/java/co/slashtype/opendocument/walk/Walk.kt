@@ -22,6 +22,9 @@ class Walk : Person() {
     private fun zip(vararg parts: Pair<String, String>) = ByteArrayOutputStream().also { o -> ZipOutputStream(o).use { z -> parts.forEach { (n, t) -> z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } } }.toByteArray()
     private val spaces = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\""
 
+    /** The slides are there: the first one's day, or the second one's heading, since a newer Android leaves out what it holds to be hidden. */
+    private fun festival() { see(By.clazz("android.webkit.WebView"), "the slides"); see(By.text(java.util.regex.Pattern.compile("(?s).*(19 June 2027|The day).*")), "the festival's slides") }
+
     /** The first start, an attachment tapped in a mail program, and the way back to that program. */
     @Test fun aFirstDocument() {
         start(); see("Open your OpenDocument files here"); see("Your files stay on this device."); picture("welcome")
@@ -40,13 +43,13 @@ class Walk : Person() {
         send(listOf(sample("ods"), sample("odp"), attachment("letter.fodt", flat.toByteArray()), attachment("shed", drawing)))
         see("Greenhouse"); picture("sheet"); phone.pressBack()
         see("Budget 2027"); see("Summer festival"); see("letter"); see("shed"); picture("list-four")
-        tap("Summer festival"); see("19 June 2027"); picture("slides"); see(By.clazz("android.webkit.WebView"), "the slides").scroll(Direction.DOWN, 1f); picture("slides-more"); phone.pressBack()
-        tap("letter"); see("A flat letter to the harbour"); phone.pressBack()
-        tap("shed"); see("The new shed"); picture("drawing"); phone.pressBack()
+        tap("Summer festival"); festival(); picture("slides"); see(By.clazz("android.webkit.WebView"), "the slides").scroll(Direction.DOWN, 1f); picture("slides-more"); phone.pressBack()
+        tap("letter"); read("A flat letter to the harbour"); phone.pressBack()
+        tap("shed"); read("The new shed"); picture("drawing"); phone.pressBack()
         sign("Search"); shell("input text harbour"); rest(1000); picture("search"); see("letter"); assertFalse("only what holds the word", phone.hasObject(By.text("Budget 2027"))); sign("Close"); see("Budget 2027")
         phone.findObjects(By.desc("Delete…"))[0].click(); rest(); tap("Delete"); gone("Budget 2027")
         shell("am force-stop $APP"); start(); see("Summer festival"); see("shed"); assertFalse(phone.hasObject(By.text("Budget 2027")))
-        phone.setOrientationLeft(); rest(1500); tap("Summer festival"); see("19 June 2027"); picture("on-its-side"); phone.setOrientationNatural(); rest(1000); see("19 June 2027")
+        phone.setOrientationLeft(); rest(1500); tap("Summer festival"); festival(); picture("on-its-side"); phone.setOrientationNatural(); rest(1000); festival()
     }
 
     /** What cannot be opened is said, and why. */
@@ -55,6 +58,13 @@ class Walk : Person() {
         see("“secret.odt” could not be opened."); see("protected with a password"); picture("password"); tap("OK")
         view(attachment("notes.odt", "Just some words".toByteArray())); see("“notes.odt” could not be opened."); see("Another kind of file"); picture("other"); tap("OK")
         see("Open your OpenDocument files here")
+    }
+
+    /** Going back while a document is still being laid out is no fault of the document. */
+    @Test fun leavingEarly() {
+        send(listOf(sample("ods"), sample("odt"))); see("Greenhouse"); phone.pressBack(); see("Minutes January")
+        repeat(6) { n -> phone.findObject(By.text(if (n % 2 == 0) "Minutes January" else "Budget 2027"))?.click(); rest(60L * n); phone.pressBack(); if (!phone.hasObject(By.pkg(APP))) start(); see("Minutes January"); assertFalse("no document is blamed", phone.hasObject(By.textContains("could not be opened"))) }
+        tap("Minutes January"); read("Maya Orchard")
     }
 
     @Test fun findingWords() {
@@ -77,7 +87,7 @@ class Walk : Person() {
         view(sample("ods")); see("Greenhouse"); sign("Save…"); tap("Save as CSV…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); picture("csv"); keep()
         see("Greenhouse"); val csv = shell("find /sdcard/Download /sdcard/Documents -name *.csv"); assertTrue("a CSV is there: $csv", "Budget 2027" in csv)
         assertTrue(shell("find /sdcard/Download /sdcard/Documents -name *.csv -exec cat {} ;").contains("Greenhouse"))
-        view(sample("odp")); see("19 June 2027"); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); see("19 June 2027")
+        view(sample("odp")); festival(); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); festival()
         view(sample("ods")); see("Greenhouse"); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); see("Greenhouse")
         rest(1500); assertEquals(3, shell("find /sdcard/Download /sdcard/Documents -name *.pdf -size +4k").trim().lines().size)
         shell("am force-stop $APP"); start(); see("Minutes January"); assertFalse("nothing is offered to somebody who bought", phone.hasObject(By.textContains("One purchase adds")))

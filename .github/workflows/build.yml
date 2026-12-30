@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       langs: { description: 'Pictures in these languages (de,fr,...) instead of the walk', default: '' }
+      phones: { description: 'The walk on these phones alone, as a JSON list', default: '' }
+      only: { description: 'One part of the walk (#savingAndTheOffer)', default: '' }
 permissions: { contents: write }
 env: { BUILD_NUMBER: '${{ github.run_number }}', GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
 jobs:
@@ -22,15 +24,15 @@ jobs:
     needs: app
     if: ${{ !inputs.langs }}
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { phone: ['36 google_apis_playstore', '33 google_apis', '30 google_apis'] } }
+    strategy: { fail-fast: false, matrix: { phone: "${{ fromJSON(inputs.phones || '[\"36 google_apis_playstore\", \"33 google_apis\", \"30 google_apis\"]') }}" } }
     steps:
       - uses: actions/checkout@v7
       - run: gh release download "build-$BUILD_NUMBER" --dir out --pattern '*.apk'
       - run: tools/emulator.sh ${{ matrix.phone }}
       - run: |
           adb install -r out/app.apk; adb install -r out/walk.apk; adb shell pm list instrumentation; adb shell dumpsys package com.google.android.webview | grep -m1 versionName; adb logcat -c
-          timeout 1200 adb shell am instrument -w -e class co.slashtype.opendocument.walk.Walk co.slashtype.opendocument.walk/androidx.test.runner.AndroidJUnitRunner | tee result.txt
-          adb logcat -d -s READER:W TestRunner:I AndroidRuntime:E chromium:E | cut -c1-300 | tail -80
+          timeout 1200 adb shell am instrument -w -e class co.slashtype.opendocument.walk.Walk${{ inputs.only }} co.slashtype.opendocument.walk/androidx.test.runner.AndroidJUnitRunner | tee result.txt
+          adb logcat -d -s READER:V TestRunner:I AndroidRuntime:E chromium:I cr_AwPdfExporter:V cr_PrintDocumentAdapter:V ActivityTaskManager:W | grep -v 'TestRunner: 	at' | cut -c1-300 | tail -150
           W="walk-$(echo ${{ matrix.phone }} | cut -c1-2)"; mkdir "$W"; adb pull /sdcard/Download "$W" || true; adb pull /sdcard/Documents "$W" || true; tar cf "$W.tar" "$W"; gh release upload "build-$BUILD_NUMBER" "$W.tar" --clobber
           ! grep -q '^FAILURES' result.txt && grep -q '^OK (' result.txt
   pictures:

@@ -13,6 +13,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -82,10 +83,15 @@ class OpenFile(file: File) {
     }
 }
 
-/** Runs the reader: a page of its own that is never shown, with nothing to load and no way to anything but the file it is given. */
+/**
+ * Runs the reader: a page of its own that is never shown, with nothing to load and no way to anything but the file it is given.
+ * Android runs an app's pages in a process of their own and stops it when the last of them closes, or when the phone needs room, and a
+ * page that was just starting there goes with it. So one empty page stays, and a page that went is made again.
+ */
 object Engine {
     private val one = Mutex()
     private var code: String? = null
+    private var kept: WebView? = null
 
     private class Hand(val file: OpenFile, val said: CompletableDeferred<String?>) {
         @JavascriptInterface fun content() = file.content
@@ -93,12 +99,31 @@ object Engine {
         @JavascriptInterface fun done(all: String) { said.complete(all) }
         @JavascriptInterface fun failed(why: String) { android.util.Log.w("READER", why); said.complete(null) }
     }
+    class Gone : Exception()
+    /** What needs a page's process, tried again when that process went away. */
+    suspend fun <T> again(what: suspend () -> T): T {
+        repeat(3) { try { return what() } catch (e: Gone) { android.util.Log.w("READER", "the page's process went away"); delay(300L * (it + 1)) } }
+        throw Other()
+    }
+
+    /** On the main thread: the empty page that keeps the process. */
+    private fun keep(context: Context) {
+        if (kept != null) return
+        kept = WebView(context.applicationContext).apply {
+            settings.blockNetworkLoads = true
+            webViewClient = object : WebViewClient() { override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { if (kept === view) kept = null; view.destroy(); return true } }
+            loadDataWithBaseURL("https://reader.invalid/", "<!doctype html><title>.</title>", "text/html", "utf-8", null)
+        }
+    }
+
+    suspend fun read(context: Context, file: OpenFile, paper: Boolean = false, csv: String? = null): Page = one.withLock { again { once(context, file, paper, csv) } }
 
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
-    suspend fun read(context: Context, file: OpenFile, paper: Boolean = false, csv: String? = null): Page = one.withLock {
+    private suspend fun once(context: Context, file: OpenFile, paper: Boolean, csv: String?): Page {
         val script = code ?: withContext(Dispatchers.IO) { context.assets.open("odf.js").use { it.readBytes().toString(Charsets.UTF_8) } }.also { code = it }
         val said = CompletableDeferred<String?>()
         val answer = withContext(Dispatchers.Main) {
+            keep(context)
             val web = WebView(context.applicationContext)
             web.settings.javaScriptEnabled = true
             web.settings.blockNetworkLoads = true
@@ -109,23 +134,37 @@ object Engine {
                 override fun onPageFinished(view: WebView, url: String) {
                     view.evaluateJavascript("$script\ntry { const r = odfPage({ content: file.content(), styles: file.part('styles.xml') || null, meta: file.part('meta.xml') || null, part: (n) => file.part(n) || null }, $how); r.after = '(' + fitText + ')(document)'; file.done(JSON.stringify(r)); } catch (e) { file.failed(String(e && e.stack || e)); }", null)
                 }
-                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { said.complete(null); return true }
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { said.completeExceptionally(Gone()); return true }
             }
             web.loadDataWithBaseURL("https://reader.invalid/", "<!doctype html><title>.</title>", "text/html", "utf-8", null)
-            val all = withTimeoutOrNull(120_000) { said.await() }
-            web.destroy()
-            all
+            try { withTimeoutOrNull(120_000) { said.await() } } finally { web.destroy() }
         } ?: throw Other()
-        withContext(Dispatchers.Default) {
+        return withContext(Dispatchers.Default) {
             val r = JSONObject(answer); val size = r.getJSONObject("page")
             val tables = r.optJSONArray("tables")
             Page(
-                Kind.of(r.optString("kind")), r.optString("title"), r.optString("body"), r.optString("css"), r.optString("text"), r.optString("after"),
+                Kind.of(r.optString("kind")), r.optString("title"), r.optString("body"), r.optString("css").let { if (old) older(it) else it }, r.optString("text"), r.optString("after"),
                 size.optDouble("width", 595.0), size.optDouble("height", 842.0), size.optDouble("top", 56.0), size.optDouble("left", 56.0), size.optDouble("bottom", 56.0), size.optDouble("right", 56.0),
                 r.optDouble("wide", 0.0).let { if (it.isNaN()) 0.0 else it },
                 (0 until (tables?.length() ?: 0)).map { tables!!.getJSONObject(it).let { t -> t.optString("name") to t.optString("csv") } },
             )
         }
+    }
+
+    /** The phone's browser engine is from before August 2022: Google Play keeps it current, but a phone without Play, or one never online, has the one it came with. */
+    val old: Boolean by lazy { (WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull() ?: 999) < 105 }
+    /** The reader's styles in words such an engine knows: no :where() (so the document's own styles, .s0 and on, are made to weigh more instead), and a slide's sizes by the window's width. */
+    fun older(css: String): String {
+        val out = StringBuilder(); var at = 0
+        while (true) {
+            val next = css.indexOf(":where(", at); if (next < 0) break
+            out.append(css, at, next); var deep = 1; var end = next + 7
+            while (end < css.length && deep > 0) { when (css[end]) { '(' -> deep++; ')' -> deep-- }; end++ }
+            // A list of selectors in one :where() becomes the plain list; ":has(" is not known there either, and its rule falls away alone.
+            out.append(css, next + 7, end - 1); at = end
+        }
+        out.append(css, at, css.length)
+        return out.replace(Regex("(\\d)cqw")) { it.groupValues[1] + "vw" }.replace(Regex("(?m)^(\\.s[0-9a-z]+)(?=\\{)")) { it.value.repeat(6) }
     }
 }
 
@@ -136,7 +175,7 @@ private fun nothing() = WebResourceResponse("text/plain", "utf-8", 404, "Nothing
  * document's own pictures or nothing, and the page's first lines allow no other source and no script.
  */
 @SuppressLint("SetJavaScriptEnabled")
-class Glass(context: Context, private val file: OpenFile, page: Page, paper: Double? = null, private val ready: (WebView) -> Unit = {}) {
+class Glass(context: Context, private val file: OpenFile, page: Page, paper: Double? = null, private val gone: () -> Unit, private val ready: (WebView) -> Unit) {
     val web = WebView(context)
     private val html = whole(page, paper).toByteArray()
 
@@ -174,7 +213,7 @@ class Glass(context: Context, private val file: OpenFile, page: Page, paper: Dou
                 told = true
                 view.evaluateJavascript("${page.after};0") { ready(view) }
             }
-            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) = true
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { gone(); return true }
         }
         web.loadUrl("https://$HOST/")
     }
@@ -195,7 +234,7 @@ class Glass(context: Context, private val file: OpenFile, page: Page, paper: Dou
                     else "html,body{height:100%}.doc.sheet{height:100vh;display:flex;flex-direction:column}.doc.sheet>.tabs{flex:none}.doc.sheet>section{flex:1;min-height:0}.doc.sheet>section::after{content:\"\";display:block;height:80px}"
             }
             val all = "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https://$HOST data:; style-src 'unsafe-inline'\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=6\"><style>${page.css}\n$look</style></head><body>${page.body}</body></html>"
-            return all.replace("odf-file:", "https://$HOST/f/")
+            return all.replace("odf-file:", "https://$HOST/f/").let { if (Engine.old && page.kind == Kind.SLIDES) it.replace(Regex("(\\d)cqw")) { n -> n.groupValues[1] + "vw" } else it }
         }
     }
 }

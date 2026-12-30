@@ -67,6 +67,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,6 +86,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -202,13 +204,17 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
     var made by remember { mutableStateOf<List<File>>(emptyList()) }
     val finish = { asked = null; hits = ""; web?.clearMatches(); Unit }
     BackHandler { if (asked != null) finish() else back() }
-    LaunchedEffect(item.id) {
+    // The page's process can go away, also hours later when the phone needed the room: the page is then made again.
+    var round by remember { mutableIntStateOf(0) }
+    var making by remember { mutableStateOf<WebView?>(null) }
+    LaunchedEffect(item.id, round) {
         try {
-            val one = withContext(Dispatchers.IO) { OpenFile(item.file) }.also { file = it }
-            Glass(context, one, Engine.read(context, one), ready = { web = it })
-        } catch (e: Exception) { shelf.refused = listOf(item.file.name); back() }
+            if (round > 6) throw Other()
+            val one = file ?: withContext(Dispatchers.IO) { OpenFile(item.file) }.also { file = it }
+            making = Glass(context, one, Engine.read(context, one), gone = { web = null; making?.destroy(); making = null; round++ }, ready = { web = it }).web
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { shelf.refused = listOf(item.file.name); back() }
     }
-    DisposableEffect(item.id) { onDispose { web?.destroy(); file?.close() } }
+    DisposableEffect(item.id) { onDispose { making?.destroy(); file?.close() } }
 
     /** Work that takes a moment. What went wrong is said, and never counts as the free first time. */
     fun work(what: suspend () -> Unit) { if (working) return; working = true; scope.launch { try { what() } catch (e: Exception) { android.util.Log.w("READER", "$e") } finally { working = false } } }
@@ -225,8 +231,9 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
         }
     }
     fun pdf(share: Boolean) = work {
+        if (activity == null) return@work
         val to = File(shelf.outbox(), Shelf.fileName("${item.name}.pdf"))
-        if (!Paper.pdf(context, item, to)) { if (activity != null) { Paper.print(activity, item); shop.done() }; return@work }
+        if (!Paper.pdf(activity, item, to)) { Paper.print(activity, item); shop.done(); return@work }
         made = listOf(to)
         if (share) { shop.done(); hand(context, shelf, to, "application/pdf") } else keepPdf.launch(to.name)
     }
@@ -286,7 +293,7 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
         Box(Modifier.fillMaxSize().padding(top = room.calculateTopPadding()).background(Color.White)) {
             val page = web
             if (page == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else AndroidView({ box -> page.setFindListener { at, count, _ -> hits = if (count == 0) "0" else "${at + 1}/$count" }; FrameLayout(box).apply { addView(page, FrameLayout.LayoutParams(-1, -1)) } }, Modifier.fillMaxSize().navigationBarsPadding(), onRelease = { it.removeAllViews() })
+            else key(page) { AndroidView({ box -> page.setFindListener { at, count, _ -> hits = if (count == 0) "0" else "${at + 1}/$count" }; FrameLayout(box).apply { addView(page, FrameLayout.LayoutParams(-1, -1)) } }, Modifier.fillMaxSize().navigationBarsPadding(), onRelease = { it.removeAllViews() }) }
             if (working) Wait()
         }
     }

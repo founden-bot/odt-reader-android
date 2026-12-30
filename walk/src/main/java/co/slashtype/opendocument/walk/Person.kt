@@ -35,10 +35,17 @@ open class Person {
     fun attachment(name: String, bytes: ByteArray): Uri = File(mail, name).run { writeBytes(bytes); FileProvider.getUriForFile(inst.targetContext, "co.slashtype.opendocument.walk.files", this) }
     fun sample(ending: String, lang: String = "en"): Uri { val at = inst.context.assets; val name = at.list("samples/$lang")!!.first { it.endsWith(ending) }; return attachment(name, at.open("samples/$lang/$name").use { it.readBytes() }) }
     val kinds = mapOf("odt" to "text", "ods" to "spreadsheet", "odp" to "presentation", "odg" to "graphics")
-    private fun Intent.go(files: List<Uri>) { setPackage(APP); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION); clipData = ClipData.newRawUri("", files[0]).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } }; inst.targetContext.startActivity(this) }
+    /** Android holds back a start that comes right after the home button was pressed, so it is asked for once more. */
+    private fun Intent.go(files: List<Uri>) {
+        setPackage(APP); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION); clipData = ClipData.newRawUri("", files[0]).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } }
+        inst.targetContext.startActivity(this); if (phone.wait(Until.hasObject(By.pkg(APP)), 9_000) != true) inst.targetContext.startActivity(this)
+    }
     /** A tap on an attachment. */
     fun view(file: Uri, type: String? = null) = Intent(Intent.ACTION_VIEW).setDataAndType(file, type ?: kinds[file.toString().substringAfterLast('.')]?.let { "application/vnd.oasis.opendocument.$it" } ?: "application/octet-stream").go(listOf(file))
     fun send(files: List<Uri>) = Intent(Intent.ACTION_SEND_MULTIPLE).setType("application/octet-stream").putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files)).go(files)
-    fun start(vararg more: Pair<String, Any>) = inst.targetContext.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(APP, "$APP.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply { more.forEach { (k, v) -> if (v is Boolean) putExtra(k, v) else putExtra(k, v.toString()) } })
+    /** A tap on the app's own sign. */
+    fun start(vararg more: Pair<String, Any>) { shell("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $APP/.MainActivity" + more.joinToString("") { (k, v) -> if (v is Boolean) " --ez $k $v" else " --es $k $v" }) }
+    /** Words on the open document itself; its first words stand in the list as well. */
+    fun read(words: String) { see(By.clazz("android.webkit.WebView"), "a document"); see(words) }
     fun anew() { shell("pm clear $APP"); rest(500) }
 }
