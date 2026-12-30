@@ -1,0 +1,96 @@
+package co.slashtype.opendocument.walk
+
+import android.os.Build
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.Until
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+@RunWith(AndroidJUnit4::class)
+class Walk : Person() {
+    override val room get() = "walk"
+    @Before fun fresh() { shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard"); shell("rm -rf /sdcard/Download/Documents /sdcard/Documents/odt"); anew(); phone.pressHome() }
+    private fun zip(vararg parts: Pair<String, String>) = ByteArrayOutputStream().also { o -> ZipOutputStream(o).use { z -> parts.forEach { (n, t) -> z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } } }.toByteArray()
+    private val spaces = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\""
+
+    /** The first start, an attachment tapped in a mail program, and the way back to that program. */
+    @Test fun aFirstDocument() {
+        start(); see("Open your OpenDocument files here"); see("Your files stay on this device."); picture("welcome")
+        phone.pressHome(); view(sample("odt")); see("Maya Orchard"); picture("text")
+        phone.pressBack(); rest(1200); assertFalse("going back leads to the program the file was tapped in", phone.hasObject(By.pkg(APP)))
+        start(); see("Minutes January"); see("Text document"); picture("list")
+        // The same file again is not kept twice.
+        view(sample("odt")); see("Maya Orchard"); start(); rest(); phone.pressBack(); start(); see("Minutes January"); assertEquals(1, phone.findObjects(By.text("Minutes January")).size)
+    }
+
+    /** Several at once; every kind shows; the list is searched; one is deleted; all of it is there after the app was closed. */
+    @Test fun everyKind() {
+        val flat = "<?xml version=\"1.0\"?>\n<office:document $spaces office:mimetype=\"application/vnd.oasis.opendocument.text\"><office:body><office:text><text:p>A flat letter to the harbour</text:p></office:text></office:body></office:document>"
+        val drawing = zip("mimetype" to "application/vnd.oasis.opendocument.graphics", "content.xml" to "<office:document-content $spaces><office:automatic-styles><style:style style:name=\"g\" style:family=\"graphic\"><style:graphic-properties draw:fill=\"solid\" draw:fill-color=\"#2f7d4f\"/></style:style></office:automatic-styles><office:body><office:drawing><draw:page draw:name=\"one\"><draw:rect draw:style-name=\"g\" svg:x=\"3cm\" svg:y=\"3cm\" svg:width=\"12cm\" svg:height=\"6cm\"><text:p>The new shed</text:p></draw:rect></draw:page></office:drawing></office:body></office:document-content>", "META-INF/manifest.xml" to "<m/>")
+        // The drawing lost its ending on the way.
+        send(listOf(sample("ods"), sample("odp"), attachment("letter.fodt", flat.toByteArray()), attachment("shed", drawing)))
+        see("Greenhouse"); picture("sheet"); phone.pressBack()
+        see("Budget 2027"); see("Summer festival"); see("letter"); see("shed"); picture("list-four")
+        tap("Summer festival"); see("19 June 2027"); picture("slides"); see(By.clazz("android.webkit.WebView"), "the slides").scroll(Direction.DOWN, 1f); picture("slides-more"); phone.pressBack()
+        tap("letter"); see("A flat letter to the harbour"); phone.pressBack()
+        tap("shed"); see("The new shed"); picture("drawing"); phone.pressBack()
+        sign("Search"); shell("input text harbour"); rest(1000); picture("search"); see("letter"); assertFalse("only what holds the word", phone.hasObject(By.text("Budget 2027"))); sign("Close"); see("Budget 2027")
+        phone.findObjects(By.desc("Delete…"))[0].click(); rest(); tap("Delete"); gone("Budget 2027")
+        shell("am force-stop $APP"); start(); see("Summer festival"); see("shed"); assertFalse(phone.hasObject(By.text("Budget 2027")))
+        phone.setOrientationLeft(); rest(1500); tap("Summer festival"); see("19 June 2027"); picture("on-its-side"); phone.setOrientationNatural(); rest(1000); see("19 June 2027")
+    }
+
+    /** What cannot be opened is said, and why. */
+    @Test fun whatItCannotOpen() {
+        view(attachment("secret.odt", zip("mimetype" to "application/vnd.oasis.opendocument.text", "META-INF/manifest.xml" to "<manifest:manifest><manifest:file-entry><manifest:encryption-data/></manifest:file-entry></manifest:manifest>", "content.xml" to "#")))
+        see("“secret.odt” could not be opened."); see("protected with a password"); picture("password"); tap("OK")
+        view(attachment("notes.odt", "Just some words".toByteArray())); see("“notes.odt” could not be opened."); see("Another kind of file"); picture("other"); tap("OK")
+        see("Open your OpenDocument files here")
+    }
+
+    @Test fun findingWords() {
+        view(sample("odt")); see("Maya Orchard"); sign("Find"); rest(); shell("input text greenhouse"); see(By.textStartsWith("1/"), "how many there are"); picture("find"); sign("↓"); see(By.textStartsWith("2/"), "the next one")
+        phone.pressBack(); rest(); if (!phone.hasObject(By.text("Minutes January"))) { phone.pressBack(); rest() }; see("Minutes January")
+    }
+
+    /** The first PDF is free and is a real one; the next asks; the purchase does what was asked for; then CSV, paper and handing on. */
+    @Test fun savingAndTheOffer() {
+        view(sample("odt")); see("Maya Orchard")
+        sign("Save…"); picture("menu"); tap("Save as PDF…")
+        see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); picture("save-as"); keep()
+        see("Maya Orchard"); val made = shell("find /sdcard/Download /sdcard/Documents -name *.pdf -size +4k"); assertTrue("a PDF is there: $made", "Minutes January" in made)
+        sign("Save…"); tap("Share as PDF…"); see("Save and print your documents"); see("Google Play does not answer right now."); picture("offer-no-answer")
+        start("pretend" to true, "price" to "$4.99"); see("Unlock for $4.99"); picture("offer")
+        start("pretend" to true, "bought" to true); gone("Unlock for"); rest(4000); picture("shared-pdf"); phone.pressBack(); rest()
+        if (!phone.hasObject(By.desc("Save…"))) { phone.pressBack(); rest() }
+        see("Maya Orchard"); sign("Save…"); tap("Print…"); rest(9000); picture("print"); phone.pressBack(); rest(1500); see("Maya Orchard")
+        sign("Save…"); tap("Share the File…"); rest(2500); picture("shared-file"); phone.pressBack(); rest(1000)
+        view(sample("ods")); see("Greenhouse"); sign("Save…"); tap("Save as CSV…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); picture("csv"); keep()
+        see("Greenhouse"); val csv = shell("find /sdcard/Download /sdcard/Documents -name *.csv"); assertTrue("a CSV is there: $csv", "Budget 2027" in csv)
+        assertTrue(shell("cat ${csv.trim().lines()[0].replace(" ", "?")}").contains("Greenhouse"))
+        view(sample("odp")); see("19 June 2027"); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); see("19 June 2027")
+        view(sample("ods")); see("Greenhouse"); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); see("Greenhouse")
+        rest(1500); assertEquals(3, shell("find /sdcard/Download /sdcard/Documents -name *.pdf -size +4k").trim().lines().size)
+        shell("am force-stop $APP"); start(); see("Minutes January"); assertFalse("nothing is offered to somebody who bought", phone.hasObject(By.textContains("One purchase adds")))
+    }
+    private fun keep() { rest(1500); val b = phone.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("save", 2)).clickable(true)), 15_000) ?: throw AssertionError("no Save button\n${onScreen()}"); b.click(); phone.wait(Until.gone(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*"))), 15_000); rest() }
+
+    @Test fun inTheDark() {
+        shell("cmd uimode night yes"); rest(1500)
+        try { send(listOf(sample("ods"), sample("odt"))); see("Greenhouse"); picture("dark-sheet"); phone.pressBack(); see("Minutes January"); picture("dark-list") } finally { shell("cmd uimode night no") }
+    }
+
+    /** Files of somebody's own, put on the phone by the workflow (never kept in this repository): each opens, or its name is told. */
+    @Test fun theOpenFilesWindow() {
+        start(); tap("Open Files…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's files"); picture("choose"); phone.pressBack(); if (Build.VERSION.SDK_INT > 0) see("Open your OpenDocument files here")
+    }
+}

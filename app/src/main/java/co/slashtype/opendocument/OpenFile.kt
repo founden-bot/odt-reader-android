@@ -1,0 +1,201 @@
+package co.slashtype.opendocument
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.zip.ZipFile
+import kotlin.math.max
+
+enum class Kind(val id: String) { TEXT("text"), SHEET("sheet"), SLIDES("slides"); companion object { fun of(id: String) = entries.firstOrNull { it.id == id } ?: TEXT } }
+
+class Locked : Exception()
+class Other : Exception()
+
+/** The document as a page of HTML, and what a PDF or CSV of it needs. */
+class Page(
+    val kind: Kind, val title: String, val body: String, val css: String, val text: String, val after: String,
+    val width: Double, val height: Double, val top: Double, val left: Double, val bottom: Double, val right: Double,
+    val wide: Double, val tables: List<Pair<String, String>>,
+)
+
+/** One OpenDocument file: what it is, and its page, made by odf.js (apps/shared/lib/odf.js of our website, the reader every edition uses). */
+class OpenFile(file: File) {
+    private val zip: ZipFile?
+    private val flat: String?
+
+    init {
+        zip = try { ZipFile(file) } catch (e: Exception) { null }
+        if (zip != null) {
+            // A file saved with a password lists how its parts were locked; since LibreOffice 24 they are all in one, without a name of their own.
+            if (words("META-INF/manifest.xml")?.contains("encryption-data") == true) { zip.close(); throw Locked() }
+            if (zip.getEntry("content.xml") == null) { zip.close(); throw Other() }
+            flat = null
+        } else {
+            // The "flat" kind is one XML file.
+            val start = file.inputStream().use { val b = ByteArray(4000); val n = max(it.read(b), 0); String(b, 0, n) }
+            if ("<office:document" !in start || "opendocument" !in start) throw Other()
+            flat = file.readText()
+        }
+    }
+
+    fun part(name: String): ByteArray? {
+        val one = zip?.getEntry(name) ?: return null
+        // A part that says it holds more than this is no document.
+        if (one.size > 200_000_000) return null
+        return try { zip.getInputStream(one).use { it.readBytes() } } catch (e: Exception) { null }
+    }
+    fun words(name: String): String? = part(name)?.toString(Charsets.UTF_8)
+    val content: String? get() = flat ?: words("content.xml")
+    fun close() { zip?.close() }
+
+    /** A picture of the document, and what it is by its first bytes. Office programs also keep kinds no phone can draw. */
+    fun picture(name: String): Pair<ByteArray, String>? {
+        val data = part(name) ?: return null
+        if (data.size <= 4) return null
+        fun n(i: Int) = data[i].toInt() and 0xff
+        val kind = when (n(0) to n(1)) {
+            0x89 to 0x50 -> "image/png"
+            0xff to 0xd8 -> "image/jpeg"
+            0x47 to 0x49 -> "image/gif"
+            0x42 to 0x4d -> "image/bmp"
+            0x52 to 0x49 -> "image/webp"
+            else -> if ("<svg" in String(data, 0, minOf(data.size, 1500))) "image/svg+xml" else return null
+        }
+        return data to kind
+    }
+}
+
+/** Runs the reader: a page of its own that is never shown, with nothing to load and no way to anything but the file it is given. */
+object Engine {
+    private val one = Mutex()
+    private var code: String? = null
+
+    private class Hand(val file: OpenFile, val said: CompletableDeferred<String?>) {
+        @JavascriptInterface fun content() = file.content
+        @JavascriptInterface fun part(name: String) = file.words(name)
+        @JavascriptInterface fun done(all: String) { said.complete(all) }
+        @JavascriptInterface fun failed(why: String) { android.util.Log.w("READER", why); said.complete(null) }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    suspend fun read(context: Context, file: OpenFile, paper: Boolean = false, csv: String? = null): Page = one.withLock {
+        val script = code ?: withContext(Dispatchers.IO) { context.assets.open("odf.js").use { it.readBytes().toString(Charsets.UTF_8) } }.also { code = it }
+        val said = CompletableDeferred<String?>()
+        val answer = withContext(Dispatchers.Main) {
+            val web = WebView(context.applicationContext)
+            web.settings.javaScriptEnabled = true
+            web.settings.blockNetworkLoads = true
+            web.addJavascriptInterface(Hand(file, said), "file")
+            val how = JSONObject().put("paper", paper).apply { if (csv != null) put("csv", csv) }
+            web.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = nothing()
+                override fun onPageFinished(view: WebView, url: String) {
+                    view.evaluateJavascript("$script\ntry { const r = odfPage({ content: file.content(), styles: file.part('styles.xml') || null, meta: file.part('meta.xml') || null, part: (n) => file.part(n) || null }, $how); r.after = '(' + fitText + ')(document)'; file.done(JSON.stringify(r)); } catch (e) { file.failed(String(e && e.stack || e)); }", null)
+                }
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { said.complete(null); return true }
+            }
+            web.loadDataWithBaseURL("https://reader.invalid/", "<!doctype html><title>.</title>", "text/html", "utf-8", null)
+            val all = withTimeoutOrNull(120_000) { said.await() }
+            web.destroy()
+            all
+        } ?: throw Other()
+        withContext(Dispatchers.Default) {
+            val r = JSONObject(answer); val size = r.getJSONObject("page")
+            val tables = r.optJSONArray("tables")
+            Page(
+                Kind.of(r.optString("kind")), r.optString("title"), r.optString("body"), r.optString("css"), r.optString("text"), r.optString("after"),
+                size.optDouble("width", 595.0), size.optDouble("height", 842.0), size.optDouble("top", 56.0), size.optDouble("left", 56.0), size.optDouble("bottom", 56.0), size.optDouble("right", 56.0),
+                r.optDouble("wide", 0.0).let { if (it.isNaN()) 0.0 else it },
+                (0 until (tables?.length() ?: 0)).map { tables!!.getJSONObject(it).let { t -> t.optString("name") to t.optString("csv") } },
+            )
+        }
+    }
+}
+
+private fun nothing() = WebResourceResponse("text/plain", "utf-8", 404, "Nothing", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+/**
+ * A view that shows one document and can load nothing else: every address it asks for is answered here, with the page, one of the
+ * document's own pictures or nothing, and the page's first lines allow no other source and no script.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+class Glass(context: Context, private val file: OpenFile, page: Page, paper: Double? = null, private val ready: (WebView) -> Unit = {}) {
+    val web = WebView(context)
+    private val html = whole(page, paper).toByteArray()
+
+    init {
+        web.settings.apply {
+            javaScriptEnabled = true // for the page's own last touch below; the page itself allows no script
+            blockNetworkLoads = true
+            allowFileAccess = false
+            allowContentAccess = false
+            builtInZoomControls = true
+            displayZoomControls = false
+            useWideViewPort = true
+            textZoom = 100
+        }
+        web.setBackgroundColor(Color.WHITE)
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                val url = request.url
+                if (url.scheme != "https" || url.host != HOST) return nothing()
+                val path = url.encodedPath.orEmpty()
+                if (path == "/") return WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(html))
+                if (!path.startsWith("/f/")) return nothing()
+                val (data, kind) = file.picture(Uri.decode(path.removePrefix("/f/"))) ?: return nothing()
+                return WebResourceResponse(kind, null, ByteArrayInputStream(data))
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url
+                if (request.hasGesture() && url.scheme?.lowercase() in listOf("http", "https", "mailto", "tel") && url.host != HOST)
+                    try { view.context.startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+                return true
+            }
+            private var told = false
+            override fun onPageFinished(view: WebView, url: String) {
+                if (told) return
+                told = true
+                view.evaluateJavascript("${page.after};0") { ready(view) }
+            }
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) = true
+        }
+        web.loadUrl("https://$HOST/")
+    }
+
+    companion object {
+        private const val HOST = "document.invalid"
+
+        /** The page around a document: on a phone the words fill the width, on a tablet and on paper they stand as on their own sheet. */
+        fun whole(page: Page, paper: Double?): String {
+            var look = "html{-webkit-text-size-adjust:100%;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0}"
+            val (top, right, bottom, left) = listOf(page.top, page.right, page.bottom, page.left)
+            look += when (page.kind) {
+                Kind.TEXT -> if (paper != null) "body{box-sizing:border-box;padding:0 ${right}pt 0 ${left}pt}.doc.text>:first-child,.doc.text>:first-child>:first-child,.doc.text>:first-child+.p{break-before:auto!important}.doc.text .under{max-height:${(page.height - top - bottom).toInt() - 2}pt}"
+                    else "body{background:#fff}.doc.text{padding:20px 18px 90px;overflow-x:hidden}@media(min-width:700px){body{background:#e4e6ea}.doc.text{box-sizing:border-box;max-width:${page.width.toInt()}pt;margin:24px auto 90px;padding:${top.toInt()}pt ${right.toInt()}pt ${bottom.toInt()}pt ${left.toInt()}pt;box-shadow:0 1px 6px #0003}}"
+                Kind.SLIDES -> if (paper != null) ".slide{break-after:page;break-inside:avoid}.slide:last-child{break-after:auto}"
+                    else "body{background:#e4e6ea}.doc.slides{padding:10px 0 90px}.slide{margin:0 auto 10px;box-shadow:0 1px 6px #0003}@media(min-width:700px){.doc.slides{padding:24px 24px 90px}.slide{max-width:1000px;margin-bottom:22px}}"
+                Kind.SHEET -> if (paper != null) ".sheet+.sheet{break-before:page}.doc .grid table,.doc .grid thead th,.doc .grid tbody th{position:static}.doc .grid tr{break-inside:avoid}"
+                    else "html,body{height:100%}.doc.sheet{height:100vh;display:flex;flex-direction:column}.doc.sheet>.tabs{flex:none}.doc.sheet>section{flex:1;min-height:0}.doc.sheet>section::after{content:\"\";display:block;height:80px}"
+            }
+            val all = "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https://$HOST data:; style-src 'unsafe-inline'\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=6\"><style>${page.css}\n$look</style></head><body>${page.body}</body></html>"
+            return all.replace("odf-file:", "https://$HOST/f/")
+        }
+    }
+}

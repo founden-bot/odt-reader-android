@@ -1,0 +1,44 @@
+package co.slashtype.opendocument.walk
+
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import androidx.core.content.FileProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import java.io.File
+
+/** What a person has: eyes, a finger, and a mail program with attachments. */
+open class Person {
+    val APP = "co.slashtype.opendocument"
+    val inst = InstrumentationRegistry.getInstrumentation()
+    val phone: UiDevice = UiDevice.getInstance(inst)
+    private val mail = File(inst.targetContext.cacheDir, "mail").apply { mkdirs() }
+
+    fun shell(words: String): String = phone.executeShellCommand(words)
+    fun see(what: BySelector, said: String, seconds: Long = 30): UiObject2 = phone.wait(Until.findObject(what), seconds * 1000) ?: run { picture("missing"); throw AssertionError("not on the screen: $said\n${onScreen()}") }
+    fun see(words: String, seconds: Long = 30) = see(By.textContains(words), words, seconds)
+    fun gone(words: String, seconds: Long = 10) { if (phone.wait(Until.gone(By.textContains(words)), seconds * 1000) != true) { picture("still-there"); throw AssertionError("still on the screen: $words") } }
+    fun tap(words: String) { see(By.text(words), words).click(); phone.waitForIdle() }
+    fun sign(said: String) { see(By.desc(said), said).click(); phone.waitForIdle() }
+    fun onScreen(): String = phone.findObjects(By.textContains("")).mapNotNull { try { it.text } catch (e: Exception) { null } }.filter { it.isNotBlank() }.distinct().take(40).joinToString(" | ")
+    fun rest(ms: Long = 700) = SystemClock.sleep(ms)
+    private var n = 0
+    open val room = "walk"
+    fun picture(name: String) { rest(); shell("mkdir -p /sdcard/Download/$room"); shell("screencap -p /sdcard/Download/$room/%02d-$name.png".format(++n)) }
+
+    fun attachment(name: String, bytes: ByteArray): Uri = File(mail, name).run { writeBytes(bytes); FileProvider.getUriForFile(inst.targetContext, "co.slashtype.opendocument.walk.files", this) }
+    fun sample(ending: String, lang: String = "en"): Uri { val at = inst.context.assets; val name = at.list("samples/$lang")!!.first { it.endsWith(ending) }; return attachment(name, at.open("samples/$lang/$name").use { it.readBytes() }) }
+    val kinds = mapOf("odt" to "text", "ods" to "spreadsheet", "odp" to "presentation", "odg" to "graphics")
+    private fun Intent.go(files: List<Uri>) { setPackage(APP); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION); clipData = ClipData.newRawUri("", files[0]).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } }; inst.targetContext.startActivity(this) }
+    /** A tap on an attachment. */
+    fun view(file: Uri, type: String? = null) = Intent(Intent.ACTION_VIEW).setDataAndType(file, type ?: kinds[file.toString().substringAfterLast('.')]?.let { "application/vnd.oasis.opendocument.$it" } ?: "application/octet-stream").go(listOf(file))
+    fun send(files: List<Uri>) = Intent(Intent.ACTION_SEND_MULTIPLE).setType("application/octet-stream").putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files)).go(files)
+    fun start(vararg more: Pair<String, Any>) = inst.targetContext.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(APP, "$APP.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply { more.forEach { (k, v) -> if (v is Boolean) putExtra(k, v) else putExtra(k, v.toString()) } })
+    fun anew() { shell("pm clear $APP"); rest(500) }
+}
