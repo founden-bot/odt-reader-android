@@ -213,7 +213,30 @@ private fun nothing() = WebResourceResponse("text/plain", "utf-8", 404, "Nothing
  */
 @SuppressLint("SetJavaScriptEnabled")
 class Glass(context: Context, private val file: OpenFile, page: Page, paper: String? = null, private val gone: () -> Unit, private val ready: (WebView) -> Unit) {
-    val web = WebView(context)
+    private var drawn = false
+    private var offered = false
+    private fun offer() {
+        if (!drawn || offered) return
+        offered = true
+        web.postOnAnimation {
+            if (web.isAttachedToWindow) web.evaluateJavascript("""
+                const content = document.body.firstElementChild;
+                if (content) {
+                    const reading = document.createElement('main');
+                    reading.style.height = '100%';
+                    content.replaceWith(reading);
+                    reading.appendChild(content);
+                }
+            """.trimIndent(), null)
+        }
+    }
+    val web: WebView = object : WebView(context) {
+        override fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider? {
+            val provider = super.getAccessibilityNodeProvider()
+            if (provider != null) offer()
+            return provider
+        }
+    }
     private val html = whole(page, paper).toByteArray()
 
     init {
@@ -248,7 +271,11 @@ class Glass(context: Context, private val file: OpenFile, page: Page, paper: Str
             override fun onPageFinished(view: WebView, url: String) {
                 if (told) return
                 told = true
-                view.evaluateJavascript("${page.after};0") { ready(view) }
+                view.evaluateJavascript("${page.after};0") {
+                    drawn = true
+                    if (paper == null && view.isAttachedToWindow && context.getSystemService(android.view.accessibility.AccessibilityManager::class.java).isEnabled) view.accessibilityNodeProvider
+                    ready(view)
+                }
             }
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { gone(); return true }
         }

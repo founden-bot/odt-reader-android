@@ -8,7 +8,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -30,8 +35,23 @@ class Shelf private constructor(private val context: Context) {
     var reading by mutableStateOf(false)
         private set
     var shown by mutableStateOf<Item?>(null)
+        private set
     /** The document came from a tap in another app, so going back leads there. */
     var outside = false
+        private set
+    // A mail app can hand us the next attachment before the first one has arrived. Keep each file,
+    // but only the most recent choice may set the page, its Back destination and any error.
+    private val imports = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val writer = Mutex()
+    private var choice = 0L
+
+    fun show(item: Item?, fromMail: Boolean = false) {
+        choice++
+        reading = false
+        shown = item
+        outside = fromMail
+    }
+
     /** The files of the last try that could not be opened, and those that ask for a password. */
     var refused by mutableStateOf<List<String>>(emptyList())
     var locked by mutableStateOf<List<String>>(emptyList())
@@ -48,9 +68,22 @@ class Shelf private constructor(private val context: Context) {
         }
     }
 
-    suspend fun open(uris: List<Uri>) {
+    fun open(uris: List<Uri>, fromMail: Boolean = false) {
         if (uris.isEmpty()) return
+        val request = ++choice
+        refused = emptyList()
+        locked = emptyList()
         reading = true
+        imports.launch {
+            try {
+                writer.withLock { add(uris.distinct(), request, fromMail) }
+            } finally {
+                if (request == choice) reading = false
+            }
+        }
+    }
+
+    private suspend fun add(uris: List<Uri>, request: Long, fromMail: Boolean) {
         val new = mutableListOf<Item>(); val wrong = mutableListOf<String>(); val shut = mutableListOf<String>()
         for ((n, uri) in uris.withIndex()) {
             var name = uri.lastPathSegment?.substringAfterLast('/') ?: "Document"
@@ -62,8 +95,9 @@ class Shelf private constructor(private val context: Context) {
                     File(place, fileName(name)).also { to -> (context.contentResolver.openInputStream(uri) ?: throw Other()).use { from -> to.outputStream().use { from.copyTo(it) } } }
                 }
                 // The same file again shows the one that is there.
-                val same = withContext(Dispatchers.IO) { items.firstOrNull { it.file.nameWithoutExtension == file.nameWithoutExtension && it.file.length() == file.length() && it.file.readBytes().contentEquals(file.readBytes()) } }
-                if (same != null) { place.deleteRecursively(); new += same; continue }
+                val candidates = items.toList() + new
+                val same = withContext(Dispatchers.IO) { candidates.firstOrNull { it.file.nameWithoutExtension == file.nameWithoutExtension && it.file.length() == file.length() && it.file.readBytes().contentEquals(file.readBytes()) } }
+                if (same != null && same.file.exists()) { place.deleteRecursively(); if (same !in new) new += same; continue }
                 val open = withContext(Dispatchers.IO) { OpenFile(file) }
                 val rich = open.rich != null; val page = try { Engine.read(context, open) } finally { open.close() }
                 val words = page.text.take(60_000)
@@ -76,17 +110,19 @@ class Shelf private constructor(private val context: Context) {
             } catch (e: Locked) { place.deleteRecursively(); shut += name
             } catch (e: Exception) { place.deleteRecursively(); wrong += name }
         }
+        new.removeAll { !it.file.exists() }
         if (new.isNotEmpty()) Rating.worked(context, new.size)
         items.removeAll { old -> new.any { it.id == old.id } }
         items.addAll(0, new)
-        refused = wrong; locked = shut; reading = false
-        new.firstOrNull()?.let { shown = it }
+        if (request != choice) return
+        refused = wrong; locked = shut
+        new.firstOrNull()?.let { show(it, fromMail) }
     }
 
     fun delete(item: Item) {
         File(folder, item.id).deleteRecursively()
         items.remove(item)
-        if (shown?.id == item.id) shown = null
+        if (shown?.id == item.id) show(null)
     }
 
     fun address(file: File): Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)

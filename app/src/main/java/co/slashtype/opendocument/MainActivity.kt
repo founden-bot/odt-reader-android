@@ -7,8 +7,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.IntentCompat
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val shelf by lazy { Shelf.of(this) }
@@ -34,7 +32,9 @@ class MainActivity : ComponentActivity() {
             else -> emptyList()
         }
         if (uris.isEmpty()) return
-        shelf.outside = intent.action == Intent.ACTION_VIEW
-        lifecycleScope.launch { shelf.open(uris) }
+        // An offer can carry a pending export of the previous file.
+        shop.close()
+        shop.coding = false
+        shelf.open(uris, fromMail = intent.action == Intent.ACTION_VIEW)
     }
 }
