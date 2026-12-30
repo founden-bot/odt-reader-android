@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -22,10 +23,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import kotlin.math.max
 
 enum class Kind(val id: String) { TEXT("text"), SHEET("sheet"), SLIDES("slides"); companion object { fun of(id: String) = entries.firstOrNull { it.id == id } ?: TEXT } }
@@ -40,10 +44,12 @@ class Page(
     val wide: Double, val tables: List<Pair<String, String>>,
 )
 
-/** One OpenDocument file: what it is, and its page, made by odf.js (apps/shared/lib/odf.js of our website, the reader every edition uses). */
+/** One OpenDocument or Rich Text file: what it is, and its page, made by odf.js and rtf.js (apps/shared/lib of our website, the readers every edition uses). */
 class OpenFile(file: File) {
     private val zip: ZipFile?
     private val flat: String?
+    /** A Rich Text file (.rtf, or a .doc that is one inside), one sign a byte: rtf.js knows its alphabets. */
+    val rich: String?
 
     init {
         zip = try { ZipFile(file) } catch (e: Exception) { null }
@@ -51,12 +57,12 @@ class OpenFile(file: File) {
             // A file saved with a password lists how its parts were locked; since LibreOffice 24 they are all in one, without a name of their own.
             if (words("META-INF/manifest.xml")?.contains("encryption-data") == true) { zip.close(); throw Locked() }
             if (zip.getEntry("content.xml") == null) { zip.close(); throw Other() }
-            flat = null
+            flat = null; rich = null
         } else {
-            // The "flat" kind is one XML file.
             val start = file.inputStream().use { val b = ByteArray(4000); val n = max(it.read(b), 0); String(b, 0, n) }
-            if ("<office:document" !in start || "opendocument" !in start) throw Other()
-            flat = file.readText()
+            if (start.trimStart('\uFEFF', ' ', '\r', '\n', '\t').startsWith("{\\rtf")) { rich = file.readText(Charsets.ISO_8859_1); flat = null }
+            // The "flat" kind of OpenDocument is one XML file.
+            else { if ("<office:document" !in start || "opendocument" !in start) throw Other(); flat = file.readText(); rich = null }
         }
     }
 
@@ -99,6 +105,7 @@ object Engine {
 
     private class Hand(val file: OpenFile, val said: CompletableDeferred<String?>) {
         @JavascriptInterface fun content() = file.content
+        @JavascriptInterface fun rich() = file.rich
         @JavascriptInterface fun part(name: String) = file.words(name)
         @JavascriptInterface fun done(all: String) { said.complete(all) }
         @JavascriptInterface fun failed(why: String) { android.util.Log.w("READER", why); said.complete(null) }
@@ -120,29 +127,8 @@ object Engine {
         }
     }
 
-    suspend fun read(context: Context, file: OpenFile, paper: Boolean = false, csv: String? = null): Page = one.withLock { again { once(context, file, paper, csv) } }
-
-    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
-    private suspend fun once(context: Context, file: OpenFile, paper: Boolean, csv: String?): Page {
-        val script = code ?: withContext(Dispatchers.IO) { context.assets.open("odf.js").use { it.readBytes().toString(Charsets.UTF_8) } }.also { code = it }
-        val said = CompletableDeferred<String?>()
-        val answer = withContext(Dispatchers.Main) {
-            keep(context)
-            val web = WebView(context.applicationContext)
-            web.settings.javaScriptEnabled = true
-            web.settings.blockNetworkLoads = true
-            web.addJavascriptInterface(Hand(file, said), "file")
-            val how = JSONObject().put("paper", paper).apply { if (csv != null) put("csv", csv) }
-            web.webViewClient = object : WebViewClient() {
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = nothing()
-                override fun onPageFinished(view: WebView, url: String) {
-                    view.evaluateJavascript("$script\ntry { const r = odfPage({ content: file.content(), styles: file.part('styles.xml') || null, meta: file.part('meta.xml') || null, part: (n) => file.part(n) || null }, $how); r.after = '(' + fitText + ')(document)'; file.done(JSON.stringify(r)); } catch (e) { file.failed(String(e && e.stack || e)); }", null)
-                }
-                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { said.completeExceptionally(Gone()); return true }
-            }
-            web.loadDataWithBaseURL("https://reader.invalid/", "<!doctype html><title>.</title>", "text/html", "utf-8", null)
-            try { withTimeoutOrNull(120_000) { said.await() } } finally { web.destroy() }
-        } ?: throw Other()
+    suspend fun read(context: Context, file: OpenFile, paper: Boolean = false, csv: String? = null): Page {
+        val answer = one.withLock { again { once(context, file, JSONObject().put("paper", paper).apply { if (csv != null) put("csv", csv) }, "r.after = '(' + fitText + ')(document)'; file.done(JSON.stringify(r));") } }
         return withContext(Dispatchers.Default) {
             val r = JSONObject(answer); val size = r.getJSONObject("page")
             val tables = r.optJSONArray("tables")
@@ -153,6 +139,47 @@ object Engine {
                 (0 until (tables?.length() ?: 0)).map { tables!!.getJSONObject(it).let { t -> t.optString("name") to t.optString("csv") } },
             )
         }
+    }
+
+    /** Writes the text document as a Word file: docx.js makes its parts, and here they become one file. */
+    suspend fun word(context: Context, file: OpenFile, to: File) {
+        val answer = one.withLock { again { once(context, file, JSONObject().put("paper", true), "file.done(JSON.stringify(wordParts(r)));") } }
+        withContext(Dispatchers.IO) {
+            val parts = JSONArray(answer)
+            ZipOutputStream(to.outputStream().buffered()).use { zip ->
+                for (n in 0 until parts.length()) {
+                    val part = parts.getJSONObject(n)
+                    zip.putNextEntry(ZipEntry(part.getString("name")))
+                    zip.write(if (part.has("text")) part.getString("text").toByteArray() else if (part.has("base64")) Base64.decode(part.getString("base64"), Base64.DEFAULT) else file.part(part.getString("picture"))?.takeIf { it.isNotEmpty() } ?: Base64.decode(DOT, Base64.DEFAULT))
+                    zip.closeEntry()
+                }
+            }
+        }
+    }
+    /** A picture the document names and does not hold: one clear point in its place, so Word opens the file. */
+    private const val DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+
+    /** Reads the document in a page of its own, and gives back what [then] hands over of it. */
+    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    private suspend fun once(context: Context, file: OpenFile, how: JSONObject, then: String): String {
+        val script = code ?: withContext(Dispatchers.IO) { context.assets.open("odf.js").use { it.readBytes().toString(Charsets.UTF_8) } }.also { code = it }
+        val said = CompletableDeferred<String?>()
+        return withContext(Dispatchers.Main) {
+            keep(context)
+            val web = WebView(context.applicationContext)
+            web.settings.javaScriptEnabled = true
+            web.settings.blockNetworkLoads = true
+            web.addJavascriptInterface(Hand(file, said), "file")
+            web.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = nothing()
+                override fun onPageFinished(view: WebView, url: String) {
+                    view.evaluateJavascript("$script\ntry { const rich = file.rich(), r = rich ? rtfPage(rich, $how) : odfPage({ content: file.content(), styles: file.part('styles.xml') || null, meta: file.part('meta.xml') || null, part: (n) => file.part(n) || null }, $how); $then } catch (e) { file.failed(String(e && e.stack || e)); }", null)
+                }
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { said.completeExceptionally(Gone()); return true }
+            }
+            web.loadDataWithBaseURL("https://reader.invalid/", "<!doctype html><title>.</title>", "text/html", "utf-8", null)
+            try { withTimeoutOrNull(120_000) { said.await() } } finally { web.destroy() }
+        } ?: throw Other()
     }
 
     /** The phone's browser engine is from before August 2022: Google Play keeps it current, but a phone without Play, or one never online, has the one it came with. */
