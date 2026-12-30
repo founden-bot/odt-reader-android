@@ -119,12 +119,17 @@ class Walk : Person() {
         send(listOf(sample("ods"), sample("odt"))); see("Greenhouse"); phone.pressBack(); see("Minutes January")
         val process = shell("pidof $APP").trim()
         assertTrue(process.isNotEmpty())
-        repeat(18) { n ->
-            see(By.text(if (n % 2 == 0) "Minutes January" else "Budget 2027"), "file $n").click()
+        // A title is present both in the list and on the page. Wait for the
+        // list's own button before touching a row, not the outgoing title.
+        val list = By.desc("Open Files…")
+        see(list, "document list")
+        val rows = listOf("Minutes January", "Budget 2027").map { see(By.text(it), it).visibleCenter }
+        repeat(if (Build.VERSION.SDK_INT >= 36) 72 else 18) { n ->
+            val at = rows[n % 2]
+            assertTrue(phone.click(at.x, at.y))
             rest(60L * (n % 6))
             phone.pressBack()
-            if (!phone.hasObject(By.pkg(APP))) start()
-            see("Minutes January")
+            see(list, "document list after Back in round $n")
             assertEquals("the app restarted on Back in round $n", process, shell("pidof $APP").trim())
             assertFalse("no document is blamed", phone.hasObject(By.textContains("could not be opened")))
         }
