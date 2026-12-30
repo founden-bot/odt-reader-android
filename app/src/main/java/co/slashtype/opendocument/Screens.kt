@@ -9,7 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.view.accessibility.AccessibilityEvent
+import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -91,7 +92,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -218,20 +218,27 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
             val one = file ?: withContext(Dispatchers.IO) { OpenFile(item.file) }.also { file = it }
             making = Glass(context, one, Engine.read(context, one), gone = { web = null; making?.away(); making = null; round++ }, ready = { page ->
                 // Shown once it is drawn, and in any case after a moment.
-                val show = Runnable { if (making === page) web = page }
+                val show = Runnable { if (making === page && web !== page) {
+                    web = page
+                    page.post {
+                        if (making === page && page.isAttachedToWindow) {
+                            page.requestFocus()
+                            page.accessibilityNodeProvider
+                        }
+                    }
+                    page.postDelayed({
+                        if (making === page && page.isAttachedToWindow) {
+                            val p = page.accessibilityNodeProvider
+                            val root = p?.createAccessibilityNodeInfo(-1)
+                            android.util.Log.w("READER", "page provider=${p!=null}, kids=${root?.childCount}, visible=${root?.isVisibleToUser}, shown=${page.isShown}, hasFocus=${page.hasFocus()}, inWindow=${page.hasWindowFocus()} height=${page.contentHeight}")
+                        }
+                    },1700)
+                } }
                 page.postVisualStateCallback(1, object : WebView.VisualStateCallback() { override fun onComplete(id: Long) = show.run() }); page.postDelayed(show, 2500)
             }).web
         } catch (e: CancellationException) { throw e } catch (e: Exception) { shelf.refused = listOf(item.file.name); back() }
     }
     DisposableEffect(item.id) { onDispose { making?.away(); file?.close() } }
-
-    // Android tells a screen reader nothing of a page that something lies over, and keeps to that afterwards: once it is free, it is asked again,
-    // and once more a moment later, for a phone that was still busy.
-    val covered = working || more || shelf.reading || shop.asking || shop.coding || shelf.refused.isNotEmpty() || shelf.locked.isNotEmpty()
-    LaunchedEffect(web, covered) {
-        val page = web; if (page == null || covered) return@LaunchedEffect
-        for (wait in listOf(400L, 2000L)) { delay(wait); page.parent?.notifySubtreeAccessibilityStateChanged(page, page, AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE) }
-    }
 
     /** Work that takes a moment. What went wrong is said, and never counts as the free first time. */
     fun work(what: suspend () -> Unit) { if (working) return; working = true; scope.launch { try { what() } catch (e: Exception) { android.util.Log.w("READER", "$e") } finally { working = false } } }
@@ -315,7 +322,15 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
     ) { room ->
         Box(Modifier.fillMaxSize().padding(top = room.calculateTopPadding()).background(Color.White)) {
             val page = making
-            if (page != null) key(page) { AndroidView({ box -> page.setFindListener { at, count, _ -> hits = if (count == 0) "0" else "${at + 1}/$count" }; FrameLayout(box).apply { addView(page, FrameLayout.LayoutParams(-1, -1)) } }, Modifier.fillMaxSize().navigationBarsPadding(), onRelease = { it.removeAllViews() }) }
+            if (page != null) key(page) {
+                AndroidView(
+                    factory = {
+                        page.setFindListener { at, count, _ -> hits = if (count == 0) "0" else "${at + 1}/$count" }
+                        page
+                    },
+                    modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                )
+            }
             // The page is laid out behind this.
             if (web == null) Box(Modifier.fillMaxSize().background(Color.White), Alignment.Center) { CircularProgressIndicator() }
             if (working) Wait()
