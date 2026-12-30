@@ -119,7 +119,7 @@ class Walk : Person() {
         send(listOf(sample("ods"), sample("odt"))); see("Greenhouse"); phone.pressBack(); see("Minutes January")
         val process = shell("pidof $APP").trim()
         assertTrue(process.isNotEmpty())
-        repeat(18) { n ->
+        repeat(72) { n ->
             see(By.text(if (n % 2 == 0) "Minutes January" else "Budget 2027"), "file $n").click()
             rest(60L * (n % 6))
             phone.pressBack()
