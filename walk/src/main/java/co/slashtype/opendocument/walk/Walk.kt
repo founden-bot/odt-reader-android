@@ -109,11 +109,11 @@ class Walk : Person() {
         if (!phone.hasObject(By.desc("Save…"))) { phone.pressBack(); rest() }
         see("Maya Orchard"); sign("Save…"); tap("Print…"); rest(9000); picture("print"); phone.pressBack(); rest(1500); see("Maya Orchard")
         sign("Save…"); tap("Share the File…"); rest(2500); picture("shared-file"); phone.pressBack(); rest(1000)
-        view(sample("ods")); see("Greenhouse"); sign("Save…"); tap("Save as CSV…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); picture("csv"); keep()
-        see("Greenhouse"); val csv = shell("find /sdcard/Download /sdcard/Documents -name *.csv"); assertTrue("a CSV is there: $csv", "Budget 2027" in csv)
+        view(sample("ods")); read("Greenhouse"); sign("Save…"); tap("Save as CSV…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); picture("csv"); keep()
+        read("Greenhouse"); val csv = shell("find /sdcard/Download /sdcard/Documents -name *.csv"); assertTrue("a CSV is there: $csv", "Budget 2027" in csv)
         assertTrue(shell("find /sdcard/Download /sdcard/Documents -name *.csv -exec cat {} ;").contains("Greenhouse"))
         view(sample("odp")); festival(); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); festival()
-        view(sample("ods")); see("Greenhouse"); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); see("Greenhouse")
+        view(sample("ods")); read("Greenhouse"); sign("Save…"); tap("Save as PDF…"); see(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*")), "Android's own place to save", 60); keep(); read("Greenhouse")
         rest(1500); assertEquals(3, shell("find /sdcard/Download /sdcard/Documents -name *.pdf -size +4k").trim().lines().size)
         shell("am force-stop $APP"); start(); see("Minutes January"); assertFalse("nothing is offered to somebody who bought", phone.hasObject(By.textContains("One purchase adds")))
     }
