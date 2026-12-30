@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -170,8 +172,11 @@ object Engine {
     }
 }
 
-/** Closes a page, wherever it stands. */
-fun WebView.away() { (parent as? ViewGroup)?.removeView(this); destroy() }
+/** Closes a page, wherever it stands: out of the window first, and gone a moment later, when nothing of Android (a screen reader, a frame on its way) still asks it for anything. */
+fun WebView.away() {
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS; stopLoading()
+    (parent as? ViewGroup)?.removeView(this); Handler(Looper.getMainLooper()).postDelayed({ destroy() }, 600)
+}
 
 private fun nothing() = WebResourceResponse("text/plain", "utf-8", 404, "Nothing", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
