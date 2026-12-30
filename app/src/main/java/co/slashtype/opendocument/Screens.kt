@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.view.accessibility.AccessibilityEvent
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -88,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -219,6 +221,9 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
         } catch (e: CancellationException) { throw e } catch (e: Exception) { shelf.refused = listOf(item.file.name); back() }
     }
     DisposableEffect(item.id) { onDispose { making?.away(); file?.close() } }
+
+    // Android tells a screen reader nothing of a page that something lies over, and keeps to that afterwards: once it is free, it is asked again.
+    LaunchedEffect(web, working) { val page = web; if (page != null && !working) { delay(400); page.parent?.notifySubtreeAccessibilityStateChanged(page, page, AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE) } }
 
     /** Work that takes a moment. What went wrong is said, and never counts as the free first time. */
     fun work(what: suspend () -> Unit) { if (working) return; working = true; scope.launch { try { what() } catch (e: Exception) { android.util.Log.w("READER", "$e") } finally { working = false } } }

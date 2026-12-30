@@ -21,7 +21,12 @@ open class Person {
     private val mail = File(inst.targetContext.cacheDir, "mail").apply { mkdirs() }
 
     fun shell(words: String): String = phone.executeShellCommand(words)
-    fun see(what: BySelector, said: String, seconds: Long = 30): UiObject2 = phone.wait(Until.findObject(what), seconds * 1000) ?: run { picture("missing"); throw AssertionError("not on the screen: $said\n${onScreen()}") }
+    /** Android remembers for a test what stood on the screen, and now and then keeps to it: after ten seconds everything is asked for anew, and said so. */
+    private fun find(what: BySelector, seconds: Long): UiObject2? = phone.wait(Until.findObject(what), minOf(seconds, 10) * 1000) ?: run {
+        if (android.os.Build.VERSION.SDK_INT >= 34) inst.uiAutomation.clearCache()
+        phone.wait(Until.findObject(what), maxOf(seconds - 10, 5) * 1000)?.also { android.util.Log.w("READER", "seen only after asking anew: $what") }
+    }
+    fun see(what: BySelector, said: String, seconds: Long = 30): UiObject2 = find(what, seconds) ?: run { picture("missing"); throw AssertionError("not on the screen: $said\n${onScreen()}") }
     fun see(words: String, seconds: Long = 30) = see(By.textContains(words), words, seconds)
     fun gone(words: String, seconds: Long = 10) { if (phone.wait(Until.gone(By.textContains(words)), seconds * 1000) != true) { picture("still-there"); throw AssertionError("still on the screen: $words") } }
     fun tap(words: String) { see(By.text(words), words).click(); phone.waitForIdle() }
@@ -46,7 +51,7 @@ open class Person {
     /** A tap on the app's own sign. */
     fun start(vararg more: Pair<String, Any>) { shell("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $APP/.MainActivity" + more.joinToString("") { (k, v) -> if (v is Boolean) " --ez $k $v" else " --es $k $v" }) }
     /** Words on the open document itself; its first words stand in the list as well. Where Android does not tell what a page says, the page at least has something on it. */
-    fun read(words: String) { see(By.clazz("android.webkit.WebView"), "a document"); if (phone.wait(Until.hasObject(By.textContains(words)), 12_000) != true && !drawn(20)) { picture("missing"); throw AssertionError("not on the screen: $words\n${onScreen()}") } }
+    fun read(words: String) { see(By.clazz("android.webkit.WebView"), "a document"); if (find(By.textContains(words), 20) == null && !drawn(20)) { picture("missing"); throw AssertionError("not on the screen: $words\n${onScreen()}") } }
     /** Something is drawn on the page under the bar: an emulator without a graphics card can take seconds for it. */
     fun drawn(seconds: Int = 20): Boolean {
         val end = SystemClock.uptimeMillis() + seconds * 1000L
