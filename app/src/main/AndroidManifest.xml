@@ -115,5 +115,11 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
         </provider>
+
+        <!-- Nothing here needs emoji newer than the phone's. The library Compose brings along for them opens a font in Google Play services, and
+             Android closes every app that has one open there whenever Play services restarts. -->
+        <provider android:name="androidx.startup.InitializationProvider" android:authorities="${applicationId}.androidx-startup" android:exported="false" tools:node="merge">
+            <meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer" tools:node="remove" />
+        </provider>
     </application>
 </manifest>
