@@ -26,7 +26,7 @@ object Paper {
     private var printing: Ready? = null
 
     private suspend fun ready(activity: Activity, item: Shelf.Item): Ready = Engine.again {
-        val file = withContext(Dispatchers.IO) { OpenFile(item.file) }
+        val file = OpenFile.acquire(item.file)
         try { laid(activity, file) } catch (e: Throwable) { file.close(); throw e }
     }
 

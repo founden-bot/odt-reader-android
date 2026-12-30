@@ -98,7 +98,7 @@ class Shelf private constructor(private val context: Context) {
                 val candidates = items.toList() + new
                 val same = withContext(Dispatchers.IO) { candidates.firstOrNull { it.file.nameWithoutExtension == file.nameWithoutExtension && it.file.length() == file.length() && it.file.readBytes().contentEquals(file.readBytes()) } }
                 if (same != null && same.file.exists()) { place.deleteRecursively(); if (same !in new) new += same; continue }
-                val open = withContext(Dispatchers.IO) { OpenFile(file) }
+                val open = OpenFile.acquire(file)
                 val rich = open.rich != null; val page = try { Engine.read(context, open) } finally { open.close() }
                 val words = page.text.take(60_000)
                 new += withContext(Dispatchers.IO) {

@@ -46,7 +46,7 @@ class Page(
 )
 
 /** One OpenDocument or Rich Text file: what it is, and its page, made by odf.js and rtf.js (apps/shared/lib of our website, the readers every edition uses). */
-class OpenFile(file: File) {
+class OpenFile private constructor(file: File) {
     private val zip: ZipFile?
     private val flat: String?
     /** A Rich Text file (.rtf, or a .doc that is one inside), one sign a byte: rtf.js knows its alphabets. */
@@ -67,15 +67,49 @@ class OpenFile(file: File) {
         }
     }
 
+    companion object {
+        /** Cancellation can arrive between opening the file on the worker thread and handing it to the caller. */
+        suspend fun acquire(file: File): OpenFile {
+            var opened: OpenFile? = null
+            try {
+                return withContext(Dispatchers.IO) { OpenFile(file).also { opened = it } }
+            } catch (failure: Throwable) {
+                opened?.close()
+                throw failure
+            }
+        }
+    }
+
+    // The bridge and the picture loader run on other threads. Back can close the
+    // document while either is reading it. Never wait for those reads on the UI thread.
+    private var readers = 0
+    private var closed = false
     fun part(name: String): ByteArray? {
-        val one = zip?.getEntry(name) ?: return null
-        // A part that says it holds more than this is no document.
-        if (one.size > 200_000_000) return null
-        return try { zip.getInputStream(one).use { it.readBytes() } } catch (e: Exception) { null }
+        val archive = zip ?: return null
+        synchronized(this) {
+            if (closed) return null
+            readers++
+        }
+        try {
+            val one = archive.getEntry(name) ?: return null
+            if (one.size > 200_000_000) return null
+            return archive.getInputStream(one).use { it.readBytes() }
+        } catch (e: java.io.IOException) {
+            return null
+        } finally {
+            synchronized(this) {
+                readers--
+                if (closed && readers == 0) archive.close()
+            }
+        }
     }
     fun words(name: String): String? = part(name)?.toString(Charsets.UTF_8)
     val content: String? get() = flat ?: words("content.xml")
-    fun close() { zip?.close() }
+    @Synchronized fun close() {
+        if (closed) return
+        closed = true
+        if (readers == 0) zip?.close()
+    }
 
     /** A picture of the document, and what it is by its first bytes. Office programs also keep kinds no phone can draw. */
     fun picture(name: String): Pair<ByteArray, String>? {
@@ -247,9 +281,9 @@ class Glass(context: Context, private val file: OpenFile, page: Page, paper: Str
             }
             private var told = false
             override fun onPageFinished(view: WebView, url: String) {
-                if (told) return
+                if (told || !view.isAttachedToWindow) return
                 told = true
-                view.evaluateJavascript("${page.after};0") { ready(view) }
+                view.evaluateJavascript("${page.after};0") { if (view.isAttachedToWindow) ready(view) }
             }
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { gone(); return true }
         }
@@ -259,6 +293,7 @@ class Glass(context: Context, private val file: OpenFile, page: Page, paper: Str
                 if (right <= left || bottom <= top) return
                 web.removeOnLayoutChangeListener(this)
                 web.post {
+                    if (!web.isAttachedToWindow) return@post
                     // Chromium connects its accessibility provider asynchronously on first request.
                     if (paper == null && context.getSystemService(AccessibilityManager::class.java).isEnabled) web.accessibilityNodeProvider
                     web.loadUrl("https://$HOST/")

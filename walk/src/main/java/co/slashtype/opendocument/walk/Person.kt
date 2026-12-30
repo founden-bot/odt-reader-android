@@ -49,7 +49,7 @@ open class Person {
     fun view(file: Uri, type: String? = null) = Intent(Intent.ACTION_VIEW).setDataAndType(file, type ?: kinds[file.toString().substringAfterLast('.')]?.let { "application/vnd.oasis.opendocument.$it" } ?: "application/octet-stream").go(listOf(file))
     fun send(files: List<Uri>) = Intent(Intent.ACTION_SEND_MULTIPLE).setType("application/octet-stream").putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files)).go(files)
     /** A tap on the app's own sign. */
-    fun start(vararg more: Pair<String, Any>) { shell("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $APP/.MainActivity" + more.joinToString("") { (k, v) -> if (v is Boolean) " --ez $k $v" else " --es $k $v" }) }
+    fun start(vararg more: Pair<String, Any>) { shell("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $APP/.MainActivity" + more.joinToString("") { (k, v) -> if (v is Boolean) " --ez $k $v" else " --es $k $v" }) }
     /** Words on the open document itself; its first words stand in the list as well. Where Android does not tell what a page says, the page at least has something on it. */
     fun read(words: String) { see(By.clazz("android.webkit.WebView"), "a document"); if (find(By.textContains(words), 20) == null && !drawn(20)) { picture("missing"); throw AssertionError("not on the screen: $words\n${onScreen()}") } }
     /** Something is drawn on the page under the bar: an emulator without a graphics card can take seconds for it. */

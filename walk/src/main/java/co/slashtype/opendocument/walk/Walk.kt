@@ -18,7 +18,7 @@ import java.util.zip.ZipOutputStream
 @RunWith(AndroidJUnit4::class)
 class Walk : Person() {
     override val room get() = "walk"
-    @Before fun fresh() { shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard"); shell("find /sdcard/Download /sdcard/Documents -maxdepth 1 -type f -delete"); anew(); phone.pressHome() }
+    @Before fun fresh() { shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard"); shell("find /sdcard/Download /sdcard/Documents -maxdepth 1 -type f -delete"); anew(); phone.pressHome(); phone.waitForIdle() }
     private fun zip(vararg parts: Pair<String, String>) = ByteArrayOutputStream().also { o -> ZipOutputStream(o).use { z -> parts.forEach { (n, t) -> z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } } }.toByteArray()
     private val spaces = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\""
 
@@ -117,7 +117,17 @@ class Walk : Person() {
     /** Going back while a document is still being laid out is no fault of the document. */
     @Test fun leavingEarly() {
         send(listOf(sample("ods"), sample("odt"))); see("Greenhouse"); phone.pressBack(); see("Minutes January")
-        repeat(6) { n -> phone.findObject(By.text(if (n % 2 == 0) "Minutes January" else "Budget 2027"))?.click(); rest(60L * n); phone.pressBack(); if (!phone.hasObject(By.pkg(APP))) start(); see("Minutes January"); assertFalse("no document is blamed", phone.hasObject(By.textContains("could not be opened"))) }
+        val process = shell("pidof $APP").trim()
+        assertTrue(process.isNotEmpty())
+        repeat(18) { n ->
+            see(By.text(if (n % 2 == 0) "Minutes January" else "Budget 2027"), "file $n").click()
+            rest(60L * (n % 6))
+            phone.pressBack()
+            if (!phone.hasObject(By.pkg(APP))) start()
+            see("Minutes January")
+            assertEquals("the app restarted on Back in round $n", process, shell("pidof $APP").trim())
+            assertFalse("no document is blamed", phone.hasObject(By.textContains("could not be opened")))
+        }
         tap("Minutes January"); read("Maya Orchard")
     }
 

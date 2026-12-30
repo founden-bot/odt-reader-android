@@ -212,7 +212,7 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
     LaunchedEffect(item.id, round) {
         try {
             if (round > 6) throw Other()
-            val one = file ?: withContext(Dispatchers.IO) { OpenFile(item.file) }.also { file = it }
+            val one = file ?: OpenFile.acquire(item.file).also { file = it }
             making = Glass(context, one, Engine.read(context, one), gone = { web = null; making?.away(); making = null; round++ }, ready = { page ->
                 // Shown once it is drawn, and in any case after a moment.
                 val show = Runnable {
