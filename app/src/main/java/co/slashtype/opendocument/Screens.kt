@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.view.accessibility.AccessibilityEvent
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -91,7 +90,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -106,7 +104,7 @@ private val dark = darkColorScheme(primary = Color(0xFFFF6B52), onPrimary = Colo
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             val shown = shelf.shown
             if (shown != null) key(shown.id) {
-                val back = { shelf.shown = null; if (shelf.outside) { shelf.outside = false; activity?.moveTaskToBack(true) } else if (activity != null) Rating.moment(activity); Unit }
+                val back = { val outside = shelf.outside; shelf.show(null); if (outside) { activity?.moveTaskToBack(true) } else if (activity != null) Rating.moment(activity); Unit }
                 Reader(shown, shelf, shop, back)
             } else Home(shelf, shop)
             if (shelf.reading) Wait()
@@ -131,9 +129,8 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
 
 /** The opened documents. */
 @Composable private fun Home(shelf: Shelf, shop: Shop) {
-    val scope = rememberCoroutineScope()
     // Every kind, since a file's ending is often lost on its way: what it is, its content says.
-    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { scope.launch { shelf.outside = false; shelf.open(it) } }
+    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { shelf.open(it) }
     val open = { choose.launch(arrayOf("*/*")) }
     var asked by remember { mutableStateOf<String?>(null) }
     if (shelf.items.isEmpty()) { Welcome(open, shop); return }
@@ -147,7 +144,7 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
     }) { room ->
         val found = asked.let { a -> if (a.isNullOrBlank()) shelf.items.toList() else shelf.items.filter { it.matches(a) } }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = room.calculateTopPadding(), bottom = room.calculateBottomPadding() + 16.dp)) {
-            items(found, key = { it.id }) { item -> Line(item, open = { shelf.shown = item }, delete = { shelf.delete(item) }) }
+            items(found, key = { it.id }) { item -> Line(item, open = { shelf.show(item) }, delete = { shelf.delete(item) }) }
             if (!shop.open && asked == null) item(key = "offer") {
                 TextButton({ shop.news = null; shop.asking = true; shop.start() }, Modifier.padding(horizontal = 8.dp)) { Text(tr("Reading is free. One purchase adds saving and printing."), style = MaterialTheme.typography.bodySmall) }
             }
@@ -218,20 +215,21 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
             val one = file ?: withContext(Dispatchers.IO) { OpenFile(item.file) }.also { file = it }
             making = Glass(context, one, Engine.read(context, one), gone = { web = null; making?.away(); making = null; round++ }, ready = { page ->
                 // Shown once it is drawn, and in any case after a moment.
-                val show = Runnable { if (making === page) web = page }
-                page.postVisualStateCallback(1, object : WebView.VisualStateCallback() { override fun onComplete(id: Long) = show.run() }); page.postDelayed(show, 2500)
+                val show = Runnable {
+                    if (making === page && web !== page) {
+                        web = page
+                        // Expose the actual document in one change, including when a second attachment replaces it.
+                        page.evaluateJavascript("document.body.firstElementChild.removeAttribute('aria-hidden')", null)
+                    }
+                }
+                page.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
+                    override fun onComplete(id: Long) = show.run()
+                })
+                page.postDelayed(show, 2500)
             }).web
         } catch (e: CancellationException) { throw e } catch (e: Exception) { shelf.refused = listOf(item.file.name); back() }
     }
-    DisposableEffect(item.id) { onDispose { making?.away(); file?.close() } }
-
-    // Android tells a screen reader nothing of a page that something lies over, and keeps to that afterwards: once it is free, it is asked again,
-    // and once more a moment later, for a phone that was still busy.
-    val covered = working || more || shelf.reading || shop.asking || shop.coding || shelf.refused.isNotEmpty() || shelf.locked.isNotEmpty()
-    LaunchedEffect(web, covered) {
-        val page = web; if (page == null || covered) return@LaunchedEffect
-        for (wait in listOf(400L, 2000L)) { delay(wait); page.parent?.notifySubtreeAccessibilityStateChanged(page, page, AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE) }
-    }
+    DisposableEffect(item.id) { onDispose { val last = making; making = null; last?.away(); file?.close() } }
 
     /** Work that takes a moment. What went wrong is said, and never counts as the free first time. */
     fun work(what: suspend () -> Unit) { if (working) return; working = true; scope.launch { try { what() } catch (e: Exception) { android.util.Log.w("READER", "$e") } finally { working = false } } }
@@ -315,7 +313,16 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
     ) { room ->
         Box(Modifier.fillMaxSize().padding(top = room.calculateTopPadding()).background(Color.White)) {
             val page = making
-            if (page != null) key(page) { AndroidView({ box -> page.setFindListener { at, count, _ -> hits = if (count == 0) "0" else "${at + 1}/$count" }; FrameLayout(box).apply { addView(page, FrameLayout.LayoutParams(-1, -1)) } }, Modifier.fillMaxSize().navigationBarsPadding(), onRelease = { it.removeAllViews() }) }
+            if (page != null) key(page) {
+                AndroidView(
+                    factory = { box ->
+                        page.setFindListener { at, count, _ -> hits = if (count == 0) "0" else "${at + 1}/$count" }
+                        FrameLayout(box).apply { addView(page, FrameLayout.LayoutParams(-1, -1)) }
+                    },
+                    modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                    onRelease = { it.removeAllViews() },
+                )
+            }
             // The page is laid out behind this.
             if (web == null) Box(Modifier.fillMaxSize().background(Color.White), Alignment.Center) { CircularProgressIndicator() }
             if (working) Wait()
