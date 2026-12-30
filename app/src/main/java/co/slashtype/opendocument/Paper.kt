@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
 
 /** The document on paper: a text on the sheet its writer chose, a slide on a page of its own, a spreadsheet on Letter or A4. */
 object Paper {
-    private class Ready(val web: WebView, val how: PrintAttributes, val file: OpenFile) { fun close() { (web.parent as? ViewGroup)?.removeView(web); web.destroy(); file.close() } }
+    private class Ready(val web: WebView, val how: PrintAttributes, val file: OpenFile) { fun close() { web.away(); file.close() } }
     /** Held while Android's print window reads from it. */
     private var printing: Ready? = null
 

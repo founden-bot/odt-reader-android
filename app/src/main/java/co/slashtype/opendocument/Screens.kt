@@ -211,10 +211,10 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
         try {
             if (round > 6) throw Other()
             val one = file ?: withContext(Dispatchers.IO) { OpenFile(item.file) }.also { file = it }
-            making = Glass(context, one, Engine.read(context, one), gone = { web = null; making?.destroy(); making = null; round++ }, ready = { web = it }).web
+            making = Glass(context, one, Engine.read(context, one), gone = { web = null; making?.away(); making = null; round++ }, ready = { web = it }).web
         } catch (e: CancellationException) { throw e } catch (e: Exception) { shelf.refused = listOf(item.file.name); back() }
     }
-    DisposableEffect(item.id) { onDispose { making?.destroy(); file?.close() } }
+    DisposableEffect(item.id) { onDispose { making?.away(); file?.close() } }
 
     /** Work that takes a moment. What went wrong is said, and never counts as the free first time. */
     fun work(what: suspend () -> Unit) { if (working) return; working = true; scope.launch { try { what() } catch (e: Exception) { android.util.Log.w("READER", "$e") } finally { working = false } } }
@@ -291,9 +291,10 @@ private val Kind.said get() = when (this) { Kind.TEXT -> tr("Text document"); Ki
         },
     ) { room ->
         Box(Modifier.fillMaxSize().padding(top = room.calculateTopPadding()).background(Color.White)) {
-            val page = web
-            if (page == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else key(page) { AndroidView({ box -> page.setFindListener { at, count, _ -> hits = if (count == 0) "0" else "${at + 1}/$count" }; FrameLayout(box).apply { addView(page, FrameLayout.LayoutParams(-1, -1)) } }, Modifier.fillMaxSize().navigationBarsPadding(), onRelease = { it.removeAllViews() }) }
+            val page = making
+            if (page != null) key(page) { AndroidView({ box -> page.setFindListener { at, count, _ -> hits = if (count == 0) "0" else "${at + 1}/$count" }; FrameLayout(box).apply { addView(page, FrameLayout.LayoutParams(-1, -1)) } }, Modifier.fillMaxSize().navigationBarsPadding(), onRelease = { it.removeAllViews() }) }
+            // The page is laid out behind this.
+            if (web == null) Box(Modifier.fillMaxSize().background(Color.White), Alignment.Center) { CircularProgressIndicator() }
             if (working) Wait()
         }
     }

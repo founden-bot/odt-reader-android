@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -168,6 +170,9 @@ object Engine {
     }
 }
 
+/** Closes a page, wherever it stands. */
+fun WebView.away() { (parent as? ViewGroup)?.removeView(this); destroy() }
+
 private fun nothing() = WebResourceResponse("text/plain", "utf-8", 404, "Nothing", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
 /**
@@ -215,7 +220,13 @@ class Glass(context: Context, private val file: OpenFile, page: Page, paper: Dou
             }
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { gone(); return true }
         }
-        web.loadUrl("https://$HOST/")
+        // Loaded once the view has its place and size in the window: a page laid out in no room at all can stay blank there on Android 16.
+        web.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, left: Int, top: Int, right: Int, bottom: Int, l: Int, t: Int, r: Int, b: Int) {
+                if (right <= left || bottom <= top) return
+                web.removeOnLayoutChangeListener(this); web.post { web.loadUrl("https://$HOST/") }
+            }
+        })
     }
 
     companion object {
